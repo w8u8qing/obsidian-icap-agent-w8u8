@@ -160,8 +160,8 @@ export interface AgentEvents {
 	onContext?: (used: number, window: number) => void;
 	/** The prompt's images were left out: the model does not read images. */
 	onImagesDropped?: () => void;
-	/** A message given with `AgentRun.steer` reached the agent: from here on its words answer that message too. */
-	onSteered?: (text: string) => void;
+	/** A message given with `AgentRun.steer` reached the agent, with this many image parts. */
+	onSteered?: (text: string, imageCount: number) => void;
 	/** ICAP's tools. */
 	onBridge: BridgeHandler;
 	/**
@@ -240,7 +240,7 @@ export interface ExternalFiles {
 	roots(): string[];
 	stat(abs: string): Promise<{ size: number; mtime: number } | null>;
 	read(abs: string): Promise<Uint8Array>;
-	/** The file as UTF-8 text, or null when it cannot be read. */
+	/** The file as UTF-8 text, or null if missing. Other read errors reject. */
 	readText(abs: string): Promise<string | null>;
 	/** A folder's entries; empty when it cannot be read. */
 	list(dir: string): Promise<{ path: string; name: string; folder: boolean }[]>;

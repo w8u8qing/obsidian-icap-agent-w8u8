@@ -1,4 +1,4 @@
-import { MarkdownView, Notice, TFile, TFolder, arrayBufferToBase64, parseYaml, type App, type Editor, type TAbstractFile } from "obsidian";
+import { MarkdownView, Notice, TFile, TFolder, parseYaml, type App, type Editor, type TAbstractFile } from "obsidian";
 import { EditorView } from "@codemirror/view";
 import { mount, unmount } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
@@ -7,7 +7,8 @@ import { SetupNeeded, type AgentBackend, type AgentImage, type AgentPhase, type 
 import { actionDecision, writeDecision, type WriteTarget } from "../agent/permissions";
 import { Backups } from "./backups";
 import { hunk, locate, type Hunk } from "./file-change";
-import { extractLinks, imageEmbeds, imageType } from "../dsl/links";
+import { extractLinks, imageType } from "../dsl/links";
+import { imageDeliveryNote, readRequestImages } from "./request-images";
 import { LIVE_RECORD, appendRounds, dropLastRound, findLiveRecord, isSessionName, roundsTranscript, sessionName, sessionNote, sessionTitle } from "../dsl/session";
 import type { RequestRound } from "../dsl/records";
 import { THINKING_LEVELS, isIcapCommand, parseCommand, type CommandProvider, type IcapCommandName, type SlashCommand } from "../dsl/commands";
@@ -37,6 +38,7 @@ import {
 } from "../agent/prompts";
 import { addUsage } from "../agent/usage";
 import { buildContext } from "./context";
+import { quizMaterial } from "./quiz-material";
 import { TaskNotes, announceMigration, basesEnabled } from "./task-notes";
 import { keptMarkdown, roundsOf } from "./kept";
 import { coveredTranscript, reusable, sessionSig, transcriptOf, withReply } from "./transcript";
@@ -45,7 +47,7 @@ import { askReplacement, blockInsertion, editorFor, spliceFile, uniqueNotePath, 
 import { NOTE_EXT, baseProblem, canvasProblem, noteTypeOf, type NoteType } from "../dsl/structures";
 import { flashRange } from "../editor/fresh";
 import { clearCues, cue, withdrawCue } from "../editor/cue";
-import { glossAnchor, paragraphBounds, sectionBounds, stripFrontmatter, shortTitle } from "../dsl/text";
+import { glossAnchor, paragraphBounds, sectionBounds, shortTitle } from "../dsl/text";
 import { addGloss, anchorsIn, glossField, removeGloss, type GlossAnchor, type GlossFieldType, type GlossHost } from "../editor/gloss-field";
 import GlossView from "../ui/GlossView.svelte";
 import { acknowledge } from "../ui/motion";
@@ -100,12 +102,8 @@ interface RunExtras {
 	/** The model does not read images: they were left out. */
 	onImagesDropped?: () => void;
 	/** A message handed over while the agent worked (Task.steer) reached it. */
-	onSteered?: (sent: string) => void;
+	onSteered?: (sent: string, imageCount: number) => void;
 }
-
-/** Images sent with one request: at most this many, each at most this large. */
-const MAX_IMAGES = 8;
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 /** The command catalog is asked of the agent at most this often (new skills show up without a restart). */
 const CATALOG_TTL_MS = 5 * 60 * 1000;
@@ -939,46 +937,24 @@ export class LearningRuntime {
 		if (parseCommand(q.text)) return void new Notice(L("A command runs when the agent has finished this round.", "命令会在 Agent 完成这一轮后执行。"));
 		const pointed = extractLinks(q.text).map((link) => ({ link, path: this.app.metadataCache.getFirstLinkpathDest(link, block.notePath)?.path ?? null }));
 		const sent = steerPrompt(q.text, pointed);
-		const { images } = await this.imagesOf(q.text, block.notePath);
+		const { images, skipped } = await readRequestImages(this.app, q.text, block.notePath);
 		if (!task.active || !task.steer || !block.queue.some((x) => x.id === id && x.state === "queued")) return;
-		block.queue = block.queue.map((x) => (x.id === id ? { ...x, state: "delivering" as const, sent } : x));
+		block.queue = block.queue.map((x) => (x.id === id ? { ...x, state: "delivering" as const, sent, images: { count: images.length, skipped } } : x));
 		if (task.steer(sent, images)) return;
 		block.queue = block.queue.map((x) => (x.id === id ? { id: x.id, text: x.text, state: "queued" as const } : x));
 	}
 
 	/** The agent read a message handed over mid-round: it is a request in the conversation from here on. */
-	private steered(block: AskBlock, sent: string) {
+	private steered(block: AskBlock, sent: string, imageCount: number) {
 		const q = block.queue.find((x) => x.sent === sent);
 		if (!q) return;
 		block.queue = block.queue.filter((x) => x !== q);
 		// What the agent said so far answered what came before.
 		block.turns = withReply(block.turns, block.summary);
 		block.summary = "";
-		block.turns.push({ id: newId("u"), kind: "text", question: "", local: true, request: true, answer: { text: q.text } });
+		const note = q.images && imageDeliveryNote(q.images.skipped, q.images.count - imageCount);
+		block.turns.push({ id: newId("u"), kind: "text", question: "", local: true, request: true, answer: { text: q.text }, note });
 		this.persist();
-	}
-
-	/**
-	 * The images embedded in a request (`![[shot.png]]`), read from the vault to go with the prompt.
-	 * `skipped`: some were left out (too many, too large, or not found).
-	 */
-	private async imagesOf(text: string, notePath: string): Promise<{ images: AgentImage[]; skipped: boolean }> {
-		const images: AgentImage[] = [];
-		let skipped = false;
-		for (const link of imageEmbeds(text)) {
-			const file = this.app.metadataCache.getFirstLinkpathDest(link, notePath);
-			const type = file ? imageType(file.name) : undefined;
-			if (!file || !type || file.stat.size > MAX_IMAGE_BYTES || images.length >= MAX_IMAGES) {
-				skipped = true;
-				continue;
-			}
-			try {
-				images.push({ data: arrayBufferToBase64(await this.app.vault.readBinary(file)), mimeType: type });
-			} catch {
-				skipped = true;
-			}
-		}
-		return { images, skipped };
 	}
 
 	/**
@@ -1217,8 +1193,8 @@ export class LearningRuntime {
 		const history = [earlier, transcriptOf(block, block.turns.slice(0, i))].filter((s) => s.trim()).join("\n");
 		const sofar = transcriptOf(block, block.turns.slice(i + 1));
 		// The images embedded in the request go with it; a model that cannot read them gets their paths only.
-		const { images, skipped } = await this.imagesOf(request, block.notePath);
-		turn.note = skipped ? L(`Some images were not sent: at most ${MAX_IMAGES} per request, each up to 5 MB (PNG, JPEG, GIF, WebP).`, `有些图片没有发送：每个请求最多 ${MAX_IMAGES} 张，每张不超过 5 MB（PNG、JPEG、GIF、WebP）。`) : undefined;
+		const { images, skipped } = await readRequestImages(this.app, request, block.notePath);
+		turn.note = imageDeliveryNote(skipped);
 		// [[links]] in the request: the files the learner pointed to, resolved like Obsidian does.
 		const pointed = extractLinks(request).map((link) => ({ link, path: this.app.metadataCache.getFirstLinkpathDest(link, block.notePath)?.path ?? null }));
 
@@ -1275,10 +1251,10 @@ export class LearningRuntime {
 				thinking: block.thinking,
 				images,
 				onImagesDropped: () => {
-					turn.note = L("This model does not read images: only the paths of the images were sent.", "这个模型不读图片：只发送了图片的路径。");
+					turn.note = imageDeliveryNote(skipped, images.length);
 					this.persist();
 				},
-				onSteered: (sent) => this.steered(block, sent),
+				onSteered: (sent, imageCount) => this.steered(block, sent, imageCount),
 			},
 			onSuccess: async () => {
 				// A session's round goes into the note; what the session then covers is what the next round reads there.
@@ -1525,9 +1501,10 @@ export class LearningRuntime {
 		}
 		// quiz: the authored question is the first one; the agent responds to the answer and goes on.
 		const ctx = buildContext(this.app, file, text, pos, pos, this.settings.background);
-		const material = stripFrontmatter(text).body.replace(/^(`{3,}|~{3,})(?:icap|icpa)-ask[\s\S]*?^\1\s*$/gm, "").slice(0, 12000);
+		const { material, coverage, scopeLabel } = quizMaterial(text, 0, 0, "authored", file.basename);
+		block.quizSource = coverage;
 		block.instructions =
-			quizPrompt(ctx, material, `the note "${file.basename}"`) +
+			quizPrompt(ctx, material, scopeLabel) +
 			"\n- The first question was written by the note's author and has already been asked and answered (see the transcript). Respond to that answer, then ask at most two more questions.";
 		await this.resume(block);
 	}
@@ -1558,25 +1535,9 @@ export class LearningRuntime {
 	async quiz(editor: Editor, file: TFile, scope: "section" | "note") {
 		const text = editor.getValue();
 		const at = editor.posToOffset(editor.getCursor("from"));
-		const selected = editor.getSelection().trim();
-		let material: string;
-		let topic: string;
-		let insertAt: number;
-		if (selected.length > 40) {
-			material = selected;
-			topic = sectionBounds(text, at).title ?? file.basename;
-			insertAt = glossAnchor(text, editor.posToOffset(editor.getCursor("to")));
-		} else if (scope === "section") {
-			const sec = sectionBounds(text, at);
-			material = text.slice(sec.from, sec.to);
-			topic = sec.title ?? file.basename;
-			insertAt = sec.to;
-		} else {
-			material = stripFrontmatter(text).body;
-			topic = file.basename;
-			insertAt = text.length;
-		}
+		const { material, topic, insertAt, coverage, scopeLabel } = quizMaterial(text, at, editor.posToOffset(editor.getCursor("to")), scope, file.basename);
 		const block = new AskBlock(newId("q"), "quiz", topic, file.path);
+		block.quizSource = coverage;
 		block.phase = "preparing";
 		try {
 			await this.insertBlock(editor, file.path, insertAt, block, L(`Understanding check: ${topic}`, `理解检验：${topic}`));
@@ -1585,7 +1546,7 @@ export class LearningRuntime {
 		}
 		const task = this.ledger.add(new Task(newId("t"), "quiz", L(`Understanding check — “${topic}”`, `理解检验——“${topic}”`), file.path));
 		const ctx = buildContext(this.app, file, text, at, at, this.settings.background);
-		const prompt = quizPrompt(ctx, material.slice(0, 12000), scope === "note" ? `the note "${file.basename}"` : `the section "${topic}"`);
+		const prompt = quizPrompt(ctx, material, scopeLabel);
 		void this.runBlockTask(block, task, prompt, ASK_TOOLS, L(`Finished understanding check on “${topic}”`, `完成理解检验——“${topic}”`));
 	}
 
@@ -1650,10 +1611,39 @@ export class LearningRuntime {
 		this.persist();
 	}
 
+	/** Leave a review unanswered on disk while its backup is pending. */
+	private backingUp = new Set<string>();
+
 	/** Called by the block UI when the learner submits. */
 	async answer(block: AskBlock, turn: Turn, answer: Answer) {
 		// A turn takes one answer: a double click, a repeated ⌘↵ or a click during the hand-off is ignored.
-		if (turn.answer) return;
+		if (turn.answer || this.backingUp.has(turn.id)) return;
+		const review = turn.review;
+		const pending = block.resolver;
+		if (answer.confirmed && review?.at !== undefined && !review.create && !review.withoutBackup && (pending || !review.outside)) {
+			// This also runs when a pending file-tool review is reopened after restarting Obsidian.
+			let warning: string | null;
+			this.backingUp.add(turn.id);
+			try {
+				const original = await this.readOriginal(review.path, !!review.outside);
+				if (original === null) throw new Error("missing original");
+				warning = await this.backupWarning(block.taskId ?? block.id, review.path, original);
+			} catch {
+				turn.question = L("ICAP could not read the original. Check the file and retry, or decline this change.", "ICAP 无法读取原文件。请检查文件后重试，或放弃这次修改。");
+				this.persist();
+				return;
+			} finally {
+				this.backingUp.delete(turn.id);
+			}
+			if (block.resolver !== pending) return; // The task was stopped while its backup was being written.
+			if (warning) {
+				review.withoutBackup = true;
+				turn.confirmLabel = L("Apply without backup", "不备份，仍应用");
+				turn.question = warning;
+				this.persist();
+				return;
+			}
+		}
 		withdrawCue(block.id);
 		turn.answer = answer;
 		turn.draft = undefined;
@@ -2042,6 +2032,22 @@ export class LearningRuntime {
 		return this.backups;
 	}
 
+	private async readOriginal(path: string, outside: boolean): Promise<string | null> {
+		if (outside) {
+			if (!this.backend.files) throw new Error("External files unavailable");
+			return this.backend.files.readText(path);
+		}
+		const adapter = this.app.vault.adapter;
+		return (await adapter.exists(path)) ? adapter.read(path) : null;
+	}
+
+	private async backupWarning(taskId: string, path: string, original: string | null): Promise<string | null> {
+		const result = await this.backupStore().keep(taskId, path, original);
+		if (result === "too-large") return L("This file exceeds the 5 MiB backup limit. ICAP cannot restore this edit.", "文件超过 5 MiB 备份上限，ICAP 无法还原这次修改。");
+		if (result === "failed") return L("ICAP could not save or index the backup. Recovery is not guaranteed.", "ICAP 未能保存备份或写入备份索引，无法保证还原这次修改。");
+		return null;
+	}
+
 	/** Remove the originals that are older than a month. */
 	pruneBackups() {
 		void this.backupStore().prune();
@@ -2050,7 +2056,7 @@ export class LearningRuntime {
 	/**
 	 * The agent's edit or write tool wants a file to hold `content` (agent/desktop/tool-ops.ts). By the
 	 * tool scope and the confirmation mode this refuses, shows the learner the change and waits, or lets it
-	 * land at once; either way the original is kept first, and the file is recorded on the task.
+	 * land at once. A write without a recoverable original requires an explicit choice.
 	 *
 	 * `rel`: the vault path, when the file is inside the vault's folder (its Obsidian folder included);
 	 * the plugin then writes it itself, through the open editor when there is one. Without `rel` the
@@ -2066,14 +2072,13 @@ export class LearningRuntime {
 		if (decision === "refuse") {
 			return { status: "refused", message: `"${shown}" is outside the vault: in this setup files are written only inside it.` };
 		}
-		const adapter = this.app.vault.adapter;
 		const file = rel !== undefined ? this.fileOf(rel) : null;
 		// The file as the tool read it: from disk, which is what its edit was computed against.
 		let before: string | null;
 		try {
-			before = rel !== undefined ? ((await adapter.exists(rel)) ? await adapter.read(rel) : null) : ((await this.backend.files?.readText(abs)) ?? null);
+			before = await this.readOriginal(shown, rel === undefined);
 		} catch {
-			before = null;
+			return { status: "error", message: L(`Could not read the original of "${shown}". No changes were made.`, `无法读取“${shown}”的原文件，已停止修改。`) };
 		}
 		if (before === content) return { status: "written" };
 		const change: Hunk = before === null ? { find: "", replace: content, at: 0 } : hunk(before, content);
@@ -2099,9 +2104,17 @@ export class LearningRuntime {
 			...(before === null ? { create: true } : {}),
 			...(rel === undefined ? { outside: true } : {}),
 		};
-		if (decision === "ask") {
+		// A requested review backs up the original on acceptance, so declining never copies a file.
+		const warning = decision === "direct" ? await this.backupWarning(task.id, shown, before) : null;
+		if (warning && (this.confirmMode() === "skip" || !this.fileOf(task.notePath))) {
+			const message = L(`Stopped before changing "${shown}". `, `已停止修改“${shown}”。`) + warning;
+			new Notice(message);
+			return { status: "error", message };
+		}
+		if (decision === "ask" || warning) {
+			if (warning) review.withoutBackup = true;
 			const block = (task.blockId ? this.blocks.get(task.blockId) : undefined) ?? (await this.ensureAgentBlock(task));
-			const pending = this.ask(task, block, { kind: "confirm", question: review.summary });
+			const pending = this.ask(task, block, { kind: "confirm", question: warning ?? review.summary, confirm_label: warning ? L("Apply without backup", "不备份，仍应用") : undefined });
 			const turn = block.current!;
 			turn.kind = "review";
 			turn.review = review;
@@ -2109,15 +2122,14 @@ export class LearningRuntime {
 			const a = await pending;
 			if (!a.confirmed) return { status: "declined", message: "The learner declined this change; the file is as it was." };
 		}
-		await this.backupStore().keep(task.id, shown, before);
 		if (rel === undefined) {
 			// Outside the vault the backend writes; the change is the task's all the same.
-			this.noteChange(task, review, before === null ? "created" : "edited", decision === "direct");
+			this.noteChange(task, review, before === null ? "created" : "edited", decision === "direct" && !warning);
 			return { status: "direct" };
 		}
-		const ok = await this.applyChange(review, content);
+		const ok = await this.applyChange(review);
 		if (!ok) return { status: "error", message: "The file changed in the meantime; the change could not be applied. Read it again." };
-		this.noteChange(task, review, before === null ? "created" : "edited", decision === "direct");
+		this.noteChange(task, review, before === null ? "created" : "edited", decision === "direct" && !warning);
 		return { status: "written" };
 	}
 
@@ -2138,23 +2150,33 @@ export class LearningRuntime {
 	}
 
 	/** Write a change the learner agreed to (or need not be asked about) into the vault's folder. */
-	private async applyChange(r: NonNullable<Turn["review"]>, content?: string): Promise<boolean> {
+	private async applyChange(r: NonNullable<Turn["review"]>): Promise<boolean> {
 		const file = this.fileOf(r.path);
 		if (file) {
+			if (r.create) return false;
 			// An existing note: only the changed lines, in the note as it is now, through the open editor.
 			return this.writeAndShow(r.path, "point", (t) => {
 				const at = locate(t, { find: r.find, replace: r.replace, at: r.at ?? 0 });
 				return at ? { ...at, insert: r.replace } : null;
 			});
 		}
-		// A new file, or one Obsidian does not index (its own folder): written whole.
+		// Obsidian does not index its own folder. A restored review still carries just the changed lines.
 		const adapter = this.app.vault.adapter;
-		const text = content ?? r.replace;
 		try {
+			if (!r.create) {
+				let applied = false;
+				await adapter.process(r.path, (text) => {
+					const at = locate(text, { find: r.find, replace: r.replace, at: r.at ?? 0 });
+					if (!at) return text;
+					applied = true;
+					return text.slice(0, at.from) + r.replace + text.slice(at.to);
+				});
+				return applied;
+			}
 			const dir = r.path.split("/").slice(0, -1).join("/");
 			if (dir && !(await adapter.exists(dir))) await adapter.mkdir(dir);
-			if (r.create && (await adapter.exists(r.path))) return false;
-			await adapter.write(r.path, text);
+			if (await adapter.exists(r.path)) return false;
+			await adapter.write(r.path, r.replace);
 			return true;
 		} catch {
 			return false;

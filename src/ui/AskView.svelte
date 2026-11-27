@@ -567,6 +567,7 @@
 
 		{#if !block.collapsed}
 		<div class="icap-ask-body" bind:this={body}>
+		{#if block.quizSource}<p class="icap-usage icap-context-hint">{block.quizSource}</p>{/if}
 		{#each rounds as r, ri (r.id)}
 			{@const canFold = foldable(r, ri)}
 			{@const folded = canFold && !opened.has(r.id)}

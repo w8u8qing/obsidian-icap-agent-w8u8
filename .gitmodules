@@ -1,3 +1,3 @@
 [submodule "pi"]
 	path = pi
-	url = ../icap-pi
+	url = https://github.com/EdwinZhanCN/icap-pi.git

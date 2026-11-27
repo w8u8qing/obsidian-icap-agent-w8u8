@@ -25,11 +25,10 @@ describe("the original kept before a write", () => {
 	it("is a file per write in a folder per day, with an index saying which file it was", async () => {
 		const { s, files } = store();
 		const b = new Backups(s, "plugin/backups");
-		const where = await b.keep("t1", "Notes/Heap.md", "the original\n", at);
-		expect(where).toBe("2026-11-12/143205-1-Heap.md");
+		expect(await b.keep("t1", "Notes/Heap.md", "the original\n", at)).toBe("saved");
 		expect(files.get("plugin/backups/2026-11-12/143205-1-Heap.md")).toBe("the original\n");
 		const index = JSON.parse(files.get("plugin/backups/index.jsonl")!.trim());
-		expect(index).toMatchObject({ task: "t1", path: "Notes/Heap.md", file: where });
+		expect(index).toMatchObject({ task: "t1", path: "Notes/Heap.md", file: "2026-11-12/143205-1-Heap.md" });
 	});
 
 	it("two writes in the same second do not overwrite each other", async () => {
@@ -43,18 +42,18 @@ describe("the original kept before a write", () => {
 	it("a new file has no original, and a file too large is noted but not copied", async () => {
 		const { s, files } = store();
 		const b = new Backups(s, "d");
-		expect(await b.keep("t", "new.md", null, at)).toBeNull();
+		expect(await b.keep("t", "new.md", null, at)).toBe("new");
 		expect(files.size).toBe(0);
-		expect(await b.keep("t", "big.bin", "x".repeat(MAX_BYTES + 1), at)).toBeNull();
+		expect(await b.keep("t", "big.bin", "课".repeat(Math.ceil(MAX_BYTES / 3)), at)).toBe("too-large");
 		expect(JSON.parse(files.get("d/index.jsonl")!.trim())).toEqual({ at: at.toISOString(), task: "t", path: "big.bin" });
 	});
 
-	it("a store that fails is not why a change fails", async () => {
+	it("reports a failed copy or index so the caller can stop an unattended write", async () => {
 		const { s } = store();
-		s.write = async () => {
-			throw new Error("disk full");
-		};
-		expect(await new Backups(s, "d").keep("t", "a.md", "x", at)).toBeNull();
+		const fail = async () => { throw new Error("disk full"); };
+		for (const method of ["write", "append"] as const) {
+			expect(await new Backups({ ...s, [method]: fail }, "d").keep("t", "a.md", "x", at)).toBe("failed");
+		}
 	});
 
 	it("names are safe on every platform", () => {

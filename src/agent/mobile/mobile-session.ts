@@ -204,7 +204,7 @@ export class MobileSession {
 					const [text] = this.steering.splice(i, 1);
 					this.finalText = "";
 					this.currentText = "";
-					o.onSteered?.(text);
+					o.onSteered?.(text, typeof c === "string" ? 0 : c.filter((part) => part.type === "image").length);
 					return;
 				}
 				if (ev.message.role !== "assistant") return;

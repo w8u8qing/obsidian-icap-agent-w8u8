@@ -59,6 +59,7 @@ export function keptMarkdown(block: AskBlock, artifacts: Artifact[] = [], date =
 			lines.push("");
 		});
 		if (summary) lines.push(summary);
+		if (block.quizSource) lines.push("", block.quizSource);
 		return evidenceCallout("practice", title(L("Understanding check", "理解检验")), { kind: "quiz", id: block.id, date, counts, topic: block.topic }, lines.join("\n").trim());
 	}
 	return summary ? calloutBlock("note", block.topic, summary) : "";

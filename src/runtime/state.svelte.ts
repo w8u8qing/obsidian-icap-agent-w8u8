@@ -325,6 +325,8 @@ export interface Turn {
 		create?: boolean;
 		/** The file is outside the vault (`path` is absolute): the backend writes it, the plugin cannot. */
 		outside?: boolean;
+		/** This review explicitly asks the learner to proceed without a recoverable backup. */
+		withoutBackup?: boolean;
 	};
 	/** Plugin-authored turn (e.g. the opening recall prompt); not from the agent. */
 	local?: boolean;
@@ -369,6 +371,7 @@ export interface BlockRecord {
 	settled: "open" | "kept" | "cleared";
 	createdAt: number;
 	authored?: boolean;
+	quizSource?: string;
 	/** Request block: the text that was selected when it was opened. */
 	quote?: string;
 	/** Request block: model / thinking for this block only (set with /model, /thinking). */
@@ -395,6 +398,8 @@ export interface Queued {
 	state: "queued" | "delivering";
 	/** The message as it was handed to the agent. */
 	sent?: string;
+	/** Kept until delivery is acknowledged; the image bytes stay out of block state. */
+	images?: { count: number; skipped: string[] };
 }
 
 export class AskBlock {
@@ -417,6 +422,8 @@ export class AskBlock {
 	settled = $state<"open" | "kept" | "cleared">("open");
 	/** Written by a person into the note (not inserted by the runtime): clearing resets it instead of removing it. */
 	authored = false;
+	/** Where the initial quiz material came from in the note at the time of the command. */
+	quizSource = $state("");
 	/** Request block: the text that was selected when it was opened. */
 	quote = "";
 	/** Request block: model / thinking for this block only; empty = the plugin's settings. */
@@ -498,6 +505,7 @@ export class AskBlock {
 			settled: this.settled,
 			createdAt: this.createdAt,
 			...(this.authored ? { authored: true } : {}),
+			...(this.quizSource ? { quizSource: this.quizSource } : {}),
 			...(this.quote ? { quote: this.quote } : {}),
 			...(this.model ? { model: this.model } : {}),
 			...(this.thinking ? { thinking: this.thinking } : {}),
@@ -515,6 +523,7 @@ export class AskBlock {
 		b.taskId = r.taskId;
 		b.instructions = r.instructions ?? "";
 		b.authored = !!r.authored;
+		b.quizSource = r.quizSource ?? "";
 		b.quote = r.quote ?? "";
 		b.model = r.model ?? "";
 		b.thinking = r.thinking ?? "";

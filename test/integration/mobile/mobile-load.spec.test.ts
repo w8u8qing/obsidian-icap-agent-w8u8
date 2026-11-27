@@ -125,6 +125,35 @@ describe.skipIf(!existsSync(MAIN))("main.js on a phone (no Node)", () => {
 		expect(note).toContain("memory you allocate at run time");
 	});
 
+	it("puts a missing-image notice on the mid-round request only after the agent receives it", async () => {
+		const phone = await boot(main, { files: { "Heap.md": NOTE }, secrets: { "icap-deepseek": "sk-test" } });
+		const seen = { bodies: [] as any[], auth: [] as string[] };
+		const server = scriptedServer(seen);
+		let release: (() => void) | null = null;
+		phone.setFetch(async (_input: any, init?: RequestInit) => {
+			if (!seen.bodies.length) await new Promise<void>((resolve) => (release = resolve));
+			return new Response(server(JSON.parse(String(init?.body))), { headers: { "content-type": "text/event-stream" } });
+		});
+		const rt = phone.plugin.runtime;
+		const done = rt.requestBelow("Heap.md", 2, "First request");
+		await settle(phone, () => release !== null);
+		const block = [...rt.blocks.values()][0];
+		const text = "See ![[missing.png]]";
+		try {
+			rt.enqueue(block, text);
+			await rt.deliverNow(block, block.queue[0].id);
+			expect(block.queue[0].state).toBe("delivering");
+			expect(block.turns).toHaveLength(1);
+		} finally {
+			release!();
+		}
+		await done;
+		expect(block.phase).toBe("completed");
+		expect(block.queue).toHaveLength(0);
+		expect(block.turns[0].note).toBeUndefined();
+		expect(block.turns[1]).toMatchObject({ answer: { text }, note: expect.stringContaining("missing.png (file not found)") });
+	});
+
 	it("a session note: each round goes into its record, a message written meanwhile follows, regenerate asks the last again", async () => {
 		const phone = await boot(main, { files: { "Heap.md": NOTE }, secrets: { "icap-deepseek": "sk-test" } });
 		// Started from a note: the first request links it, and that link is not what names the session.

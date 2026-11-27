@@ -11,6 +11,7 @@
 export const KEEP_DAYS = 30;
 /** A file larger than this is not copied: a note is never this large, and a data file would fill the folder. */
 export const MAX_BYTES = 5 * 1024 * 1024;
+export type BackupResult = "saved" | "new" | "too-large" | "failed";
 
 /** The part of `vault.adapter` backups use. */
 export interface BackupStore {
@@ -67,26 +68,22 @@ export class Backups {
 		private dir: string,
 	) {}
 
-	/**
-	 * Keep `original` (the file's text before the write) and return where, relative to the backups
-	 * folder. A new file has no original and nothing is kept. Never throws: a backup that cannot be
-	 * written must not be why a change the learner approved fails; it is reported as `null`.
-	 */
-	async keep(task: string, path: string, original: string | null, now = new Date()): Promise<string | null> {
-		if (original === null) return null;
+	/** A saved copy is recoverable by its index entry. A new file needs no backup. */
+	async keep(task: string, path: string, original: string | null, now = new Date()): Promise<BackupResult> {
+		if (original === null) return "new";
 		const { day, time } = stamp(now);
 		const entry: BackupEntry = { at: now.toISOString(), task, path };
 		try {
 			if (!(await this.store.exists(this.dir))) await this.store.mkdir(this.dir);
-			if (original.length <= MAX_BYTES) {
+			if (original.length <= MAX_BYTES && new TextEncoder().encode(original).byteLength <= MAX_BYTES) {
 				if (!(await this.store.exists(`${this.dir}/${day}`))) await this.store.mkdir(`${this.dir}/${day}`);
 				entry.file = `${day}/${time}-${++this.seq}-${safeName(path)}`;
 				await this.store.write(`${this.dir}/${entry.file}`, original);
 			}
 			await this.store.append(`${this.dir}/index.jsonl`, JSON.stringify(entry) + "\n");
-			return entry.file ?? null;
+			return entry.file ? "saved" : "too-large";
 		} catch {
-			return null;
+			return "failed";
 		}
 	}
 

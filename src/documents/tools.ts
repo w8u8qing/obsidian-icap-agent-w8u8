@@ -68,7 +68,7 @@ export async function readDocument(app: App, store: DocStore, files: ExternalFil
 	if (!formatOf(path)) {
 		// Anything else is read as text, as before.
 		const f = app.vault.getAbstractFileByPath(path);
-		const raw = f instanceof TFile ? await app.vault.cachedRead(f) : files ? await files.readText(path) : null;
+		const raw = f instanceof TFile ? await app.vault.cachedRead(f) : files ? await files.readText(path).catch(() => null) : null;
 		if (raw === null) return err(`Could not read "${path}".`);
 		const c = cap(raw);
 		return { path, text: c.text, truncated: c.truncated || undefined };

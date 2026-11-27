@@ -448,10 +448,10 @@ describe("a message while the agent works, images, and how full the context is",
 			.filter((m) => m.role === "user")
 			.map((m) => (typeof m.content === "string" ? m.content : (m.content as { type: string; text?: string }[]).map((c) => c.text ?? "").join("")));
 
-	it("a message handed over during a tool call reaches the model before its next reply", async () => {
+	it.each([{ name: "eye", count: 1 }, { name: "blind", count: 0 }])("reports the image count received by $name for a message handed over during a tool call", async ({ name, count }) => {
 		let heard: string[] = [];
 		let handed = false;
-		const steered: string[] = [];
+		const steered = vi.fn();
 		const texts: string[] = [];
 		faux.setResponses([
 			fauxAssistantMessage([fauxText("Looking it up."), fauxToolCall("obsidian", { command: "search", query: "x" })], { stopReason: "toolUse" }),
@@ -462,10 +462,11 @@ describe("a message while the agent works, images, and how full the context is",
 		]);
 		const session = run("first request", {
 			onText: (t) => texts.push(t),
-			onSteered: (t) => steered.push(t),
+			model: `faux/${name}`,
+			onSteered: steered,
 			// The learner writes while the tool runs.
 			onBridge: async () => {
-				handed = session.steer("and keep it short");
+				handed = session.steer("and keep it short", [{ data: PIXEL, mimeType: "image/png" }]);
 				return { status: "ok", output: "found" };
 			},
 		});
@@ -474,7 +475,7 @@ describe("a message while the agent works, images, and how full the context is",
 		const result = await session.run();
 		expect(handed).toBe(true);
 		expect(heard).toEqual(["first request", "and keep it short"]);
-		expect(steered).toEqual(["and keep it short"]);
+		expect(steered).toHaveBeenCalledExactlyOnceWith("and keep it short", count);
 		// What it says after the message is the reply; the narration before it is not carried along.
 		expect(result.text).toBe("With that in mind: done.");
 		expect(session.steer("too late")).toBe(false);

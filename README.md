@@ -4,14 +4,16 @@ An Obsidian plugin for learning inside your own notes. There is no chat panel: e
 
 **[中文说明](README.zh-CN.md)** · Obsidian 1.11.4+ on desktop, iPhone, iPad and Android · English and Chinese interface
 
+This independent fork by w8u8qing builds on zhanzihao's [ICAP Learning Agent 1.3.0](https://github.com/EdwinZhanCN/obsidian-icap-agent/tree/1.3.0). AI-assisted changes cover source selection for long-note quizzes, image delivery feedback, and file reviews when backups fail. They include regression tests for those behaviors. The original copyright notice and [MIT license](LICENSE) are retained.
+
 ![Selecting "angle of attack" opens an explanation under the paragraph](docs/images/explain.en.png)
 
 ## Features
 
 - **Explain.** Select a word or passage; the explanation appears under it. Ask for deeper, an example, plainer, or a comparison, and keep it if it helped.
 - **Recall.** Explain a section from memory. The agent answers what you actually wrote and asks a follow-up.
-- **Check.** A few questions on a section or a whole note, with feedback on your answer.
-- **Ask the agent here.** A request block anywhere in a note. Point at files with `[[` or `@`; use your Pi skills and commands with `/`; paste or drop images. Keep writing while the agent works: your words wait, or reach it at once with *deliver now*. Regenerate or edit your last request.
+- **Check.** Choose a section or a whole note, or select more than 40 characters to use that passage. A long whole-note quiz samples across headings, or across the text of a transcript. The quiz shows the source ranges it used and keeps them with your answers.
+- **Ask the agent here.** A request block anywhere in a note. Point at files with `[[` or `@`, use your Pi skills and commands with `/`, or paste an image. Keep writing while the agent works and choose *deliver now* to send a waiting message. A note under the request identifies skipped attachments and tells you when only image links reached the model. Regenerate or edit your last request.
 - **Session notes.** *New session note* makes a conversation a note of its own: each finished round is written into it, so it syncs, links and searches like any note, and goes on from another device.
 - **Documents.** PDFs, EPUBs and Word files in the vault become readable trees: the agent opens a book's table of contents, reads only the chapters it needs, and cites pages you can click.
 - **Interactive visuals.** Sliders and diagrams you can drag, in a sandbox with no network.
@@ -23,7 +25,9 @@ Edits to your existing notes are proposed as a diff and applied only when you ac
 
 ## Install
 
-In Obsidian, open **Settings → Community plugins → Browse**, search for **ICAP Learning Agent**, then **Install** and **Enable**.
+This fork uses the upstream plugin ID, `icap-agent`. To try this branch in a separate vault, follow the [build instructions](CONTRIBUTING.md), initialize the submodule, install dependencies, run `pnpm build` and `pnpm vault`, then open the generated `dev-vault` folder in Obsidian.
+
+For the upstream release, open **Settings → Community plugins → Browse** in Obsidian, search for **ICAP Learning Agent**, then **Install** and **Enable**.
 
 To install by hand instead, download `main.js`, `manifest.json` and `styles.css` from the latest [release](https://github.com/EdwinZhanCN/obsidian-icap-agent/releases) into `<your vault>/.obsidian/plugins/icap-agent/`, and enable the plugin there.
 
@@ -42,7 +46,7 @@ For a service Pi does not list (Ollama, LM Studio, vLLM, a proxy, any OpenAI-com
 - **Tools.** *ICAP and the vault (isolated)*, the default: the agent asks you questions, creates notes, and reads and changes files inside the vault. *Also shell and connectors (full)* adds a shell, your connectors (the MCP servers in Pi's `mcp.json`), files outside the vault, and your Pi skills and prompt templates.
 - **Confirmation.** *Ask for each*, the default: every change shows its diff in the note first, and every shell command and connector call asks. *Accept edits in the vault*: changes inside the vault land at once and leave their diff in the block. *Skip all confirmations*: nothing asks; with the full tools that means anything on this computer, so ICAP shows a warning before turning it on.
 
-Whatever you choose, a write to Obsidian's own folder or Pi's always asks, the original of each changed file is kept for a month in the plugin's folder, and every change is listed in Activity.
+Writes to Obsidian's or Pi's own folder always ask. The built-in edit and write tools keep original text files up to 5 MiB for a month in the plugin's folder. If a backup cannot be saved, you can review the change and explicitly apply it without a backup. An unattended edit in Skip all stops instead. Activity lists the changes.
 
 **Your own Pi.** If you have [installed Pi](https://pi.dev) (1.5.0 or later), **Pi to run → Your own install** makes each task start your `pi` as its own process instead of the one inside the plugin. Your extensions then run in Pi itself, as they do in a terminal. Logins, models, MCP servers and sessions are the same files either way. ICAP finds Pi on your PATH, or at the path you give under **Pi location**; it does not install or update it. This is how to use Pi extensions. Your own Pi acts by its own rules: the two settings above do not apply to it, and ICAP records what it changes without reviewing it.
 

@@ -139,7 +139,8 @@ export class PiEvents {
 					const [text] = this.steering.splice(i, 1);
 					this.finalText = "";
 					this.currentText = "";
-					o.onSteered?.(text);
+					const content = rec.message.content;
+					o.onSteered?.(text, Array.isArray(content) ? (content as PiContent[]).filter((part) => part?.type === "image").length : 0);
 					return;
 				}
 				if (rec.message?.role !== "assistant") return;

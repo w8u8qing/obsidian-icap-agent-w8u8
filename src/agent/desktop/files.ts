@@ -51,7 +51,10 @@ export class DesktopFiles implements ExternalFiles {
 	}
 
 	readText(abs: string): Promise<string | null> {
-		return fs.readFile(abs, "utf8").catch(() => null);
+		return fs.readFile(abs, "utf8").catch((error: NodeJS.ErrnoException) => {
+			if (error.code === "ENOENT") return null;
+			throw error;
+		});
 	}
 
 	async list(dir: string) {

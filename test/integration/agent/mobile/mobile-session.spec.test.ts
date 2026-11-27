@@ -79,6 +79,25 @@ describe("MobileSession on pi-agent-core", () => {
 		expect(tools.sort()).toEqual(["obsidian", "read_document"]);
 	});
 
+	it.each([true, false])("reports images actually delivered mid-round when image input is %s", async (seesImages) => {
+		const steered = vi.fn();
+		const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+		core.setResponses([
+			fauxAssistantMessage(fauxToolCall("obsidian", { command: "search", query: "x" }), { stopReason: "toolUse" }),
+			fauxAssistantMessage("done"),
+		]);
+		const s = session("first request", {
+			model: { ...model, input: seesImages ? ["text", "image"] : ["text"] } as MobileRunOptions["model"],
+			onSteered: steered,
+			onBridge: async () => {
+				expect(s.steer("another frame", [{ data: pixel, mimeType: "image/png" }])).toBe(true);
+				return { status: "ok" };
+			},
+		});
+		await s.run();
+		expect(steered).toHaveBeenCalledExactlyOnceWith("another frame", seesImages ? 1 : 0);
+	});
+
 	it("ICAP's tools call the plugin, and their result reaches the model", async () => {
 		const calls: [string, Json][] = [];
 		let toolResult = "";

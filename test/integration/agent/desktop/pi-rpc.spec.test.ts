@@ -290,23 +290,24 @@ describe.skipIf(!posix)("the learner's own Pi over RPC", { timeout: 30000 }, () 
 		/** A 1×1 PNG. */
 		const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
-		it("a message handed over during a tool call reaches the model before its next reply", async () => {
+		it.each([{ name: "eye", count: 1 }, { name: "blind", count: 0 }])("reports the image count received by $name for a message handed over during a tool call", async ({ name, count }) => {
 			script([{ text: "Looking it up.", calls: [{ name: "obsidian", args: { command: "search", query: "x" } }] }, { text: "With that in mind: done." }]);
 			let handed = false;
-			const steered: string[] = [];
+			const steered = vi.fn();
 			const r = run("first request", {
-				onSteered: (t) => steered.push(t),
+				onSteered: steered,
 				// The learner writes while the tool runs; the tool's result follows a moment later.
 				onBridge: async () => {
-					handed = r.steer!("and keep it short");
+					handed = r.steer!("and keep it short", [{ data: PIXEL, mimeType: "image/png" }]);
 					await new Promise((res) => setTimeout(res, 300));
 					return { status: "ok", output: "found" };
 				},
-			});
+			}, { model: `faux/${name}` });
 			const result = await r.result;
 			expect(handed).toBe(true);
 			expect(seen()[1].users).toEqual(["first request", "and keep it short"]);
-			expect(steered).toEqual(["and keep it short"]);
+			expect(steered).toHaveBeenCalledExactlyOnceWith("and keep it short", count);
+			expect(seen()[1].lastUserParts).toEqual(count ? ["text", "image:image/png"] : ["text"]);
 			// What it says after the message is the reply; the narration before it is not carried along.
 			expect(result.text).toBe("With that in mind: done.");
 			expect(r.steer!("too late")).toBe(false);
