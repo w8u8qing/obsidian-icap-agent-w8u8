@@ -1,3 +1,4 @@
+import { modelList } from "../../model-list";
 import type { AgentCommand, AgentEvents, AgentImage, AgentResult, Control, DialogAnswer, DialogRequest, Json, ModelList } from "../../backend";
 import { HANDLED_GRACE_MS, PiEvents, imageContent, type PiEventView } from "../pi-events";
 import type { PiCommand } from "./pi-command";
@@ -277,13 +278,13 @@ export async function probePi(pi: PiCommand, cwd: string): Promise<PiProbe> {
 	const timer = window.setTimeout(() => proc.kill(), PROBE_TIMEOUT_MS);
 	try {
 		const [state, models, commands] = await Promise.all([proc.request({ type: "get_state" }), proc.request({ type: "get_available_models" }), proc.request({ type: "get_commands" })]);
-		const available = (Array.isArray(models.models) ? models.models : []).map(modelRef).filter((m): m is string => !!m);
+		const list = modelList(modelRef(state.model), Array.isArray(models.models) ? models.models : []);
 		const out: AgentCommand[] = [];
 		for (const c of Array.isArray(commands.commands) ? (commands.commands as Json[]) : []) {
 			if (typeof c.name !== "string" || (c.source !== "extension" && c.source !== "prompt" && c.source !== "skill")) continue;
 			out.push({ name: c.name, description: typeof c.description === "string" ? c.description : undefined, source: c.source });
 		}
-		return { models: { current: modelRef(state.model), available }, commands: out };
+		return { models: list, commands: out };
 	} finally {
 		window.clearTimeout(timer);
 		await proc.close();

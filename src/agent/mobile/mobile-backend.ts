@@ -1,3 +1,4 @@
+import { modelList } from "../model-list";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { readVaultContext, withProjectContext } from "../context-files";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
@@ -178,6 +179,6 @@ export class MobileBackend implements AgentBackend {
 	}
 
 	probeModels(_config: ToolScope): Promise<ModelList> {
-		return Promise.resolve({ current: this.defaultRef(), available: this.available().map((m) => `${m.provider}/${m.id}`) });
+		return Promise.resolve(modelList(this.defaultRef(), this.available()));
 	}
 }

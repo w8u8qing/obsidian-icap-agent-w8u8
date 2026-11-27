@@ -1,6 +1,7 @@
 import { App, Modal, Notice, PluginSettingTab, Setting, SettingGroup, setIcon, type DropdownComponent } from "obsidian";
 import type IcapPlugin from "../main";
-import type { BackendConnectors, ConfirmMode, ConnectorSpec, ToolScope } from "../agent/backend";
+import type { BackendConnectors, ConfirmMode, ConnectorSpec, ModelList, ToolScope } from "../agent/backend";
+import { THINKING_LEVELS } from "../dsl/commands";
 import type { MobileEndpoint } from "../agent/mobile/providers";
 import type { Visuals } from "../agent/prompts";
 import { RulesModal, VAULT_RULES } from "./rules-modal";
@@ -252,6 +253,17 @@ export class IcapSettingTab extends PluginSettingTab {
 					.onClick(() => endpoints(check).catch(failed)),
 			);
 		let modelDropdown: DropdownComponent | null = null;
+		let thinkingDropdown: DropdownComponent | null = null;
+		let catalog: ModelList = { current: null, available: [] };
+		const fillThinking = () => {
+			if (!thinkingDropdown) return;
+			const effective = catalog.thinking?.[s[modelKey] || catalog.current || ""];
+			const levels = effective ? THINKING_LEVELS.filter((l) => Object.values(effective).includes(l)) : [...new Set(["off", "minimal", "low", "medium", "high", s.thinking])];
+			const labels: Record<string, string> = { off: "关闭", minimal: "最低", low: "低", medium: "中", high: "高", xhigh: "特高", max: "最高" };
+			thinkingDropdown.selectEl.empty();
+			for (const level of levels) thinkingDropdown.addOption(level, L(level, labels[level] ? `${labels[level]}（${level}）` : level));
+			thinkingDropdown.setValue(effective?.[s.thinking] ?? (levels.includes(s.thinking) ? s.thinking : levels[0]!));
+		};
 		const fillModels = (current: string | null, available: string[]) => {
 			if (!modelDropdown) return;
 			const d = modelDropdown;
@@ -270,15 +282,17 @@ export class IcapSettingTab extends PluginSettingTab {
 				fillModels(null, []);
 				d.onChange((v) => {
 					s[modelKey] = v;
+					fillThinking();
 					void save();
 				});
 			});
 		add(agent)
 			.setName(L("Thinking", "思考强度"))
-			.setDesc(L("Higher is slower; explanations rarely need more than low.", "越高越慢，解释通常用 low 就够。"))
+			.setDesc(L("Available levels depend on the selected model.", "可选档位取决于当前模型。"))
 			.addDropdown((d) => {
-				for (const l of ["off", "minimal", "low", "medium", "high"]) d.addOption(l, l);
-				d.setValue(s.thinking).onChange((v) => {
+				thinkingDropdown = d;
+				fillThinking();
+				d.onChange((v) => {
 					s.thinking = v;
 					void save();
 				});
@@ -295,7 +309,9 @@ export class IcapSettingTab extends PluginSettingTab {
 					if (!probe) return void status.setDesc(version);
 					status.setDesc(version + " · " + L("asking for its models…", "正在询问可用模型…"));
 					const m = await probe(this.plugin.runtime.toolScope(), true);
+					catalog = m;
 					fillModels(m.current, m.available);
+					fillThinking();
 					const ready = accounts ? await accounts.ready() : [];
 					providers.setDesc(ready.length ? L(`Ready: ${ready.join(", ")}. `, `已就绪：${ready.join("、")}。`) + providersHelp : providersHelp);
 					if (!m.available.length)

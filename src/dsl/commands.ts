@@ -30,7 +30,7 @@ export type IcapCommandName = "model" | "thinking" | "compact";
 
 export const ICAP_COMMAND_NAMES: IcapCommandName[] = ["model", "thinking", "compact"];
 
-export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"];
+export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /** What the learner is typing at the caret: a command name, or the argument of one. */
 export type CommandTrigger =

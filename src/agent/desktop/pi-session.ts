@@ -1,3 +1,4 @@
+import { modelList } from "../model-list";
 import type { AgentSession, ExtensionUIContext } from "./pi-sdk-entry";
 import { dirname, resolve } from "path";
 import { SetupNeeded, type AgentCommand, type AgentEvents, type AgentImage, type AgentResult, type Control, type DialogAnswer, type DialogRequest, type ModelList, type ToolScope } from "../backend";
@@ -340,9 +341,8 @@ async function probe<T>(pi: PiSdk, cwd: string, scope: ToolScope, read: (s: Agen
 export async function probeModels(pi: PiSdk, cwd: string, scope: ToolScope, fresh = false): Promise<ModelList> {
 	if (fresh) await modelRuntime(pi, true);
 	return probe(pi, cwd, scope, async (s) => {
-		const available = (await s.modelRuntime.getAvailable()).map((m) => `${m.provider}/${m.id}`);
 		const m = s.model;
-		return { current: m ? `${m.provider}/${m.id}` : null, available };
+		return modelList(m ? `${m.provider}/${m.id}` : null, await s.modelRuntime.getAvailable());
 	});
 }
 

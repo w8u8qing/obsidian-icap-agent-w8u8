@@ -203,6 +203,8 @@ export interface ModelList {
 	current: string | null;
 	/** Models with credentials, as provider/id. */
 	available: string[];
+	/** For each model, the effective Pi level for each requested level. */
+	thinking?: Record<string, Record<string, string>>;
 }
 
 export interface AgentCommand {
