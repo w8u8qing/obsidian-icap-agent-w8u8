@@ -15,6 +15,7 @@
  */
 import type { ToolScope } from "./permissions";
 import type { RunUsage } from "./usage";
+import { L } from "../i18n";
 
 /**
  * Where a run is. "starting": the session and the learner's extensions load. "sending": a turn's request is out, no
@@ -127,6 +128,18 @@ export interface AgentRequest {
 	control?: Control;
 	/** Images that go with the prompt. A model that does not read images gets none (`onImagesDropped`). */
 	images?: AgentImage[];
+	/** This turn needs the actual image. Reject it before prompting if delivery would fall back to text. */
+	requireImages?: boolean;
+}
+
+export function checkRequiredImages(request: Pick<AgentRequest, "images" | "requireImages">, seesImages: boolean | undefined) {
+	if (!request.requireImages) return;
+	if (!request.images?.length || request.images.some((image) => !image.data)) {
+		throw new Error(L("The video frame could not be attached. Capture the clip again.", "视频画面未能附上，请重新截取当前片段。"));
+	}
+	if (!seesImages) {
+		throw new SetupNeeded(L("This question needs the video frame. Select a model with image input enabled and retry.", "这个问题需要视频画面。请选择支持图片输入的模型，启用图片输入后重试。"));
+	}
 }
 
 /**

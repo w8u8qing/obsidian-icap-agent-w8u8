@@ -154,10 +154,14 @@ describe("MobileSession on pi-agent-core", () => {
 		expect(r.text).toBe("no such note");
 	});
 
-	it("a provider error that may pass is retried, showing retrying", async () => {
+	it("a transient error retries a frame-dependent request with its image, showing retrying", async () => {
 		const phases: AgentPhase[] = [];
-		core.setResponses([fauxAssistantMessage("", { stopReason: "error", errorMessage: "529 overloaded_error" }), fauxAssistantMessage("second time lucky")]);
-		const r = await session("hi", { onPhase: (p) => phases.push(p) }).run();
+		const frame = { data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", mimeType: "image/png" };
+		core.setResponses([fauxAssistantMessage("", { stopReason: "error", errorMessage: "529 overloaded_error" }), (ctx) => {
+			expect(ctx.messages.findLast((m) => m.role === "user")?.content).toContainEqual({ type: "image", ...frame });
+			return fauxAssistantMessage("second time lucky");
+		}]);
+		const r = await session("hi", { model: { ...model, input: ["text", "image"] }, images: [frame], requireImages: true, onPhase: (p) => phases.push(p) }).run();
 		expect(phases).toContain("retrying");
 		expect(r.text).toBe("second time lucky");
 	});

@@ -1,0 +1,16 @@
+.icap-clip-ask {
+	display: block;
+	margin-block: var(--size-4-1);
+	margin-inline-start: auto;
+	font-size: var(--font-ui-small);
+}
+
+.video-container:has(> .icap-clip-ask) {
+	position: relative;
+}
+
+.video-container > .icap-clip-ask {
+	position: absolute;
+	inset-block-start: var(--size-4-2);
+	inset-inline-end: var(--size-4-2);
+}

@@ -490,7 +490,7 @@ describe("a message while the agent works, images, and how full the context is",
 				return fauxAssistantMessage("a red square");
 			},
 		]);
-		await run("what is this?", { model: "faux/eye", images: [{ data: PIXEL, mimeType: "image/png" }], onImagesDropped: dropped }).run();
+		await run("what is this?", { model: "faux/eye", requireImages: true, images: [{ data: PIXEL, mimeType: "image/png" }], onImagesDropped: dropped }).run();
 		expect(parts.map((p) => p.type)).toEqual(["text", "image"]);
 		expect(parts[1].mimeType).toBe("image/png");
 		expect(dropped).not.toHaveBeenCalled();
@@ -509,6 +509,14 @@ describe("a message while the agent works, images, and how full the context is",
 		await run("what is this?", { model: "faux/blind", images: [{ data: PIXEL, mimeType: "image/png" }], onImagesDropped: dropped }).run();
 		expect(parts.map((p) => p.type)).toEqual(["text"]);
 		expect(dropped).toHaveBeenCalledOnce();
+	});
+
+	it("rejects a frame-dependent request before sending it to a text model, or when the frame is missing", async () => {
+		const reply = vi.fn(() => fauxAssistantMessage("unexpected"));
+		faux.setResponses([reply]);
+		await expect(run("read this frame", { model: "faux/blind", requireImages: true, images: [{ data: PIXEL, mimeType: "image/png" }] }).run()).rejects.toThrow(/image input/i);
+		await expect(run("read this frame", { model: "faux/eye", requireImages: true }).run()).rejects.toThrow(/frame could not be attached/i);
+		expect(reply).not.toHaveBeenCalled();
 	});
 
 	it("says how full the model's context is after a reply", async () => {

@@ -161,6 +161,7 @@ export class DesktopBackend implements AgentBackend {
 				session: req.session && dir ? { id: req.session, dir } : undefined,
 				control: req.control,
 				images: req.images,
+				requireImages: req.requireImages,
 			});
 			return session.run();
 		})();
@@ -190,6 +191,7 @@ export class DesktopBackend implements AgentBackend {
 					session: req.session && dir ? { id: req.session, dir } : undefined,
 					control: req.control,
 					images: req.images,
+					requireImages: req.requireImages,
 				},
 				events,
 			);

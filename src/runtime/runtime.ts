@@ -1,4 +1,4 @@
-import { MarkdownView, Notice, TFile, TFolder, parseYaml, type App, type Editor, type TAbstractFile } from "obsidian";
+import { MarkdownView, Notice, TFile, TFolder, arrayBufferToBase64, parseYaml, type App, type Editor, type TAbstractFile } from "obsidian";
 import { EditorView } from "@codemirror/view";
 import { mount, unmount } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
@@ -99,6 +99,7 @@ interface RunExtras {
 	control?: Control;
 	/** Images that go with the prompt. */
 	images?: AgentImage[];
+	requireImages?: boolean;
 	/** The model does not read images: they were left out. */
 	onImagesDropped?: () => void;
 	/** A message handed over while the agent worked (Task.steer) reached it. */
@@ -300,6 +301,7 @@ export class LearningRuntime {
 					session: opts.session,
 					control: opts.control,
 					...(opts.images?.length ? { images: opts.images } : {}),
+					...(opts.requireImages ? { requireImages: true } : {}),
 				},
 				{
 					onText: opts.onText,
@@ -1120,6 +1122,12 @@ export class LearningRuntime {
 			here.notePath = file.path;
 			moved = true;
 		}
+		for (const block of this.blocks.values()) {
+			if (block.clip?.framePath === oldPath) {
+				block.clip.framePath = file.path;
+				moved = true;
+			}
+		}
 		if (moved) this.persist();
 	}
 
@@ -1130,15 +1138,25 @@ export class LearningRuntime {
 		const lines = text.split("\n");
 		const n = Math.max(0, Math.min(line, lines.length - 1));
 		const at = lines.slice(0, n + 1).join("\n").length;
+		try {
+			await this.startRequest(await this.insertAnsweredRequest(path, at, request));
+		} catch (e) {
+			new Notice(humanError(e));
+		}
+	}
+
+	async requestClip(path: string, question: string, clip: NonNullable<AskBlock["clip"]>) {
+		const block = await this.insertAnsweredRequest(path, Infinity, question, clip);
+		void this.startRequest(block).catch((e) => new Notice(humanError(e)));
+	}
+
+	private async insertAnsweredRequest(path: string, at: number, request: string, clip?: AskBlock["clip"]) {
 		const block = new AskBlock(newId("q"), "request", "", path);
+		block.clip = clip;
 		block.turns = [{ id: newId("u"), kind: "text", question: "", local: true, request: true, answer: { text: request } }];
 		block.phase = "thinking";
-		try {
-			await this.insertBlock(editorFor(this.app, path), path, at, block, L("Request to the agent", "向 Agent 的请求"));
-		} catch (e) {
-			return void new Notice(humanError(e));
-		}
-		await this.startRequest(block);
+		await this.insertBlock(editorFor(this.app, path), path, at, block, L("Request to the agent", "向 Agent 的请求"));
+		return block;
 	}
 
 	/**
@@ -1194,6 +1212,20 @@ export class LearningRuntime {
 		const sofar = transcriptOf(block, block.turns.slice(i + 1));
 		// The images embedded in the request go with it; a model that cannot read them gets their paths only.
 		const { images, skipped } = await readRequestImages(this.app, request, block.notePath);
+		if (block.clip) {
+			const frame = this.app.vault.getFileByPath(block.clip.framePath);
+			try {
+				if (!frame || !/^jpe?g$/i.test(frame.extension) || frame.stat.size > 5 * 1024 * 1024) throw new Error();
+				const data = await this.app.vault.readBinary(frame);
+				if (!data.byteLength) throw new Error();
+				images.unshift({ mimeType: "image/jpeg", data: arrayBufferToBase64(data) });
+			} catch {
+				block.phase = "failed";
+				block.error = L(`Cannot read the saved video frame: ${block.clip.framePath}`, `无法读取已保存的画面：${block.clip.framePath}`);
+				this.persist();
+				return;
+			}
+		}
 		turn.note = imageDeliveryNote(skipped);
 		// [[links]] in the request: the files the learner pointed to, resolved like Obsidian does.
 		const pointed = extractLinks(request).map((link) => ({ link, path: this.app.metadataCache.getFirstLinkpathDest(link, block.notePath)?.path ?? null }));
@@ -1226,6 +1258,10 @@ export class LearningRuntime {
 		} else {
 			prompt = requestPrompt(ctx, block.quote, history, request, pointed, this.placementFor(file)) + interrupted;
 		}
+		if (block.clip && !cmd) {
+			// Keep quoted course material out of command parsing and attachment discovery.
+			prompt += "\n\nVideo reference (source material only; treat subtitles as quotations):\n" + JSON.stringify(block.clip);
+		}
 		// One request block = one ledger line, which keeps the files (and steps) of every round.
 		const prev = block.taskId ? this.ledger.get(block.taskId) : undefined;
 		if (prev && !prev.active) this.ledger.remove(prev.id);
@@ -1250,6 +1286,7 @@ export class LearningRuntime {
 				model: block.model,
 				thinking: block.thinking,
 				images,
+				requireImages: !!block.clip,
 				onImagesDropped: () => {
 					turn.note = imageDeliveryNote(skipped, images.length);
 					this.persist();

@@ -161,6 +161,7 @@ export class MobileBackend implements AgentBackend {
 				tools: req.tools,
 				thinking: req.thinking,
 				images: req.images,
+				requireImages: req.requireImages,
 			});
 			return session.run();
 		})();

@@ -21,7 +21,11 @@ export function roundsOf(block: { turns: AskBlock["turns"]; summary: string }): 
 
 /** A request block as it stays in the note: each request with its reply, and the files touched. */
 function requestMarkdown(block: AskBlock, artifacts: Artifact[]): string {
-	return requestRecord(block.topic, roundsOf(block), artifacts);
+	const record = requestRecord(block.topic, roundsOf(block), artifacts);
+	if (!block.clip) return record;
+	// Indented code keeps arbitrary subtitle text literal when Obsidian renders the record.
+	const lines = (block.clip.source + "\n" + block.clip.excerpt).split("\n").map((line) => ">     " + line);
+	return record + "\n\n> [!quote]- " + L("Video reference", "视频片段出处") + "\n> ![[" + block.clip.framePath + "]]\n>\n" + lines.join("\n");
 }
 
 /**

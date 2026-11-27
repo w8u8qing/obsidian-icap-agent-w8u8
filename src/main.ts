@@ -1,6 +1,8 @@
 import { MarkdownRenderChild, MarkdownView, Menu, Modal, Notice, Platform, Plugin, Setting, TFile, TFolder, getLanguage, requestUrl, type Editor, type MarkdownFileInfo } from "obsidian";
 import { ACTIVITY_VIEW, ActivityBasesView } from "./activity/view.svelte";
 import { guideNote } from "./guide/guide";
+import { installVideoClipButtons } from "./video/capture";
+import { ClipQuestionModal } from "./video/clip-modal";
 import { L, setLocale } from "./i18n";
 import { mount, unmount } from "svelte";
 import { ASK_LANG, LEGACY_ASK_LANG, parseAskSource } from "./dsl/blocks";
@@ -71,6 +73,7 @@ export default class IcapPlugin extends Plugin {
 		this.applyStyle();
 
 		const rt = this.runtime;
+		if (!Platform.isMobile) installVideoClipButtons(this, (clip) => new ClipQuestionModal(this, clip).open());
 
 		// Editor: transient glosses + the selection mark.
 		this.registerEditorExtension([

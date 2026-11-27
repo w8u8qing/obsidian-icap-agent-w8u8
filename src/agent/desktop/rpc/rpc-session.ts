@@ -1,5 +1,5 @@
 import { modelList } from "../../model-list";
-import type { AgentCommand, AgentEvents, AgentImage, AgentResult, Control, DialogAnswer, DialogRequest, Json, ModelList } from "../../backend";
+import { checkRequiredImages, type AgentCommand, type AgentEvents, type AgentImage, type AgentResult, type Control, type DialogAnswer, type DialogRequest, type Json, type ModelList } from "../../backend";
 import { HANDLED_GRACE_MS, PiEvents, imageContent, type PiEventView } from "../pi-events";
 import type { PiCommand } from "./pi-command";
 import { PiProcess } from "./rpc-process";
@@ -32,6 +32,7 @@ export interface RpcRunOptions extends AgentEvents {
 	control?: Control;
 	/** Images that go with the prompt (a model that does not read images gets none). */
 	images?: AgentImage[];
+	requireImages?: boolean;
 }
 
 /**
@@ -110,12 +111,11 @@ export class RpcSession {
 			return;
 		}
 		let images = imageContent(o.images);
-		if (images) {
-			this.seesImages = await this.modelSeesImages(proc);
-			if (!this.seesImages) {
-				images = undefined;
-				o.onImagesDropped?.();
-			}
+		if (images) this.seesImages = await this.modelSeesImages(proc);
+		checkRequiredImages(o, this.seesImages);
+		if (images && !this.seesImages) {
+			images = undefined;
+			o.onImagesDropped?.();
 		}
 		const data = await proc.request({ type: "prompt", message: o.prompt, ...(images ? { images } : {}) });
 		this.prompting = true;

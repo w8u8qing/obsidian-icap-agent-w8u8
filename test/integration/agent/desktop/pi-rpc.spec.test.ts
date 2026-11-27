@@ -316,7 +316,7 @@ describe.skipIf(!posix)("the learner's own Pi over RPC", { timeout: 30000 }, () 
 		it("images go with the prompt to a model that reads them", async () => {
 			script([{ text: "a red square" }]);
 			let dropped = 0;
-			await run("what is this?", { onImagesDropped: () => dropped++ }, { model: "faux/eye", images: [{ data: PIXEL, mimeType: "image/png" }] }).result;
+			await run("what is this?", { onImagesDropped: () => dropped++ }, { model: "faux/eye", requireImages: true, images: [{ data: PIXEL, mimeType: "image/png" }] }).result;
 			expect(seen()[0].lastUserParts).toEqual(["text", "image:image/png"]);
 			expect(dropped).toBe(0);
 		});
@@ -327,6 +327,12 @@ describe.skipIf(!posix)("the learner's own Pi over RPC", { timeout: 30000 }, () 
 			await run("what is this?", { onImagesDropped: () => dropped++ }, { model: "faux/blind", images: [{ data: PIXEL, mimeType: "image/png" }] }).result;
 			expect(seen()[0].lastUserParts).toEqual(["text"]);
 			expect(dropped).toBe(1);
+		});
+
+		it("never sends a required frame as a text-only request", async () => {
+			script([{ text: "unexpected" }]);
+			await expect(run("read this frame", {}, { model: "faux/blind", requireImages: true, images: [{ data: PIXEL, mimeType: "image/png" }] }).result).rejects.toThrow(/image input/i);
+			expect(seen()).toHaveLength(0);
 		});
 
 		it("says how full the model's context is after a reply", async () => {

@@ -1,7 +1,7 @@
 import { modelList } from "../model-list";
 import type { AgentSession, ExtensionUIContext } from "./pi-sdk-entry";
 import { dirname, resolve } from "path";
-import { SetupNeeded, type AgentCommand, type AgentEvents, type AgentImage, type AgentResult, type Control, type DialogAnswer, type DialogRequest, type ModelList, type ToolScope } from "../backend";
+import { checkRequiredImages, SetupNeeded, type AgentCommand, type AgentEvents, type AgentImage, type AgentResult, type Control, type DialogAnswer, type DialogRequest, type ModelList, type ToolScope } from "../backend";
 import { ISOLATED_FILE_TOOLS } from "../permissions";
 import { ICAP_TOOLS } from "../tools/icap-tools";
 import { icapExtension, inside } from "./icap-extension";
@@ -39,6 +39,7 @@ export interface RunOptions extends AgentEvents {
 	control?: Control;
 	/** Images that go with the prompt (a model that does not read images gets none). */
 	images?: AgentImage[];
+	requireImages?: boolean;
 }
 
 /** What the session factory is told for each tool scope. Pure. */
@@ -255,7 +256,9 @@ export class PiSession {
 				return this.result();
 			}
 			let images = imageContent(o.images);
-			if (images && !session.model?.input?.includes("image")) {
+			const seesImages = session.model?.input?.includes("image");
+			checkRequiredImages(o, seesImages && !session.settingsManager.getBlockImages());
+			if (images && !seesImages) {
 				images = undefined;
 				o.onImagesDropped?.();
 			}

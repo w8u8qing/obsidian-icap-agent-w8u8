@@ -1,7 +1,7 @@
 import { Agent, type AgentEvent, type AgentTool, type ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessage, AssistantMessageEventStream, Model, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
-import type { AgentEvents, AgentImage, AgentResult } from "../backend";
+import { checkRequiredImages, type AgentEvents, type AgentImage, type AgentResult } from "../backend";
 import { stepResult } from "../steps";
 import { icapTools } from "../tools/icap-tools";
 import { messageUsage } from "../usage";
@@ -31,6 +31,7 @@ export interface MobileRunOptions extends AgentEvents {
 	thinking?: string;
 	/** Images that go with the prompt (a model that does not read images gets none). */
 	images?: AgentImage[];
+	requireImages?: boolean;
 	/** Provider errors retried this many times before the run fails (default 3). */
 	retries?: number;
 	/** Pause before retry n (1-based), in ms. */
@@ -135,6 +136,7 @@ export class MobileSession {
 			for (let attempt = 0; ; attempt++) {
 				if (this.cancelled) return this.result();
 				if (attempt === 0) {
+					checkRequiredImages(o, o.model.input?.includes("image"));
 					const images = this.images(o.images);
 					if (o.images?.length && !images) o.onImagesDropped?.();
 					await agent.prompt(o.prompt, images);

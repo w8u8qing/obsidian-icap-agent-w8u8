@@ -374,6 +374,7 @@ export interface BlockRecord {
 	quizSource?: string;
 	/** Request block: the text that was selected when it was opened. */
 	quote?: string;
+	clip?: { source: string; excerpt: string; framePath: string };
 	/** Request block: model / thinking for this block only (set with /model, /thinking). */
 	model?: string;
 	thinking?: string;
@@ -426,6 +427,7 @@ export class AskBlock {
 	quizSource = $state("");
 	/** Request block: the text that was selected when it was opened. */
 	quote = "";
+	clip?: BlockRecord["clip"];
 	/** Request block: model / thinking for this block only; empty = the plugin's settings. */
 	model = $state("");
 	thinking = $state("");
@@ -507,6 +509,7 @@ export class AskBlock {
 			...(this.authored ? { authored: true } : {}),
 			...(this.quizSource ? { quizSource: this.quizSource } : {}),
 			...(this.quote ? { quote: this.quote } : {}),
+			...(this.clip ? { clip: this.clip } : {}),
 			...(this.model ? { model: this.model } : {}),
 			...(this.thinking ? { thinking: this.thinking } : {}),
 			...(this.session ? { session: { ...this.session } } : {}),
@@ -525,6 +528,7 @@ export class AskBlock {
 		b.authored = !!r.authored;
 		b.quizSource = r.quizSource ?? "";
 		b.quote = r.quote ?? "";
+		b.clip = r.clip;
 		b.model = r.model ?? "";
 		b.thinking = r.thinking ?? "";
 		b.session = r.session ?? null;

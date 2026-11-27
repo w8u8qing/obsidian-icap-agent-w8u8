@@ -35,6 +35,7 @@ export interface RpcRequest {
 	session?: { id: string; dir: string };
 	control?: Control;
 	images?: AgentImage[];
+	requireImages?: boolean;
 }
 
 /** Pi's own folder, as Pi finds it: `PI_CODING_AGENT_DIR`, else ~/.pi/agent. */
@@ -156,6 +157,7 @@ export class PiRpc {
 					session: req.session,
 					control: req.control,
 					images: req.images,
+					requireImages: req.requireImages,
 				});
 				this.running.add(session);
 				if (cancelled) session.cancel();

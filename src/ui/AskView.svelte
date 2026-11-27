@@ -567,6 +567,14 @@
 
 		{#if !block.collapsed}
 		<div class="icap-ask-body" bind:this={body}>
+		{#if block.clip}
+			{@const frame = rt.app.vault.getFileByPath(block.clip.framePath)}
+			<details class="icap-clip-source">
+				<summary>{block.clip.source} · {L("View frame and subtitles", "查看画面与字幕")}</summary>
+				{#if frame}<img class="icap-clip-preview" loading="lazy" src={rt.app.vault.getResourcePath(frame)} alt={L("Video frame", "视频画面")} />{/if}
+				<div class="icap-clip-excerpt">{block.clip.excerpt}</div>
+			</details>
+		{/if}
 		{#if block.quizSource}<p class="icap-usage icap-context-hint">{block.quizSource}</p>{/if}
 		{#each rounds as r, ri (r.id)}
 			{@const canFold = foldable(r, ri)}
