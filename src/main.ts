@@ -45,6 +45,8 @@ export default class IcapPlugin extends Plugin {
 	/** The agent below the runtime (agent/backend.ts). */
 	backend!: AgentBackend;
 	private mounted: Record<string, unknown>[] = [];
+	readonly subtitleJobs = new Map<TFile, Promise<void>>();
+	private subtitleShutdown = new AbortController();
 
 	async onload() {
 		setLocale(this.language());
@@ -175,6 +177,11 @@ export default class IcapPlugin extends Plugin {
 		// A folder's menu: a session note in that folder.
 		this.registerEvent(
 			this.app.workspace.on("file-menu", (menu, file) => {
+				if (Platform.isWin && !Platform.isMobile && file instanceof TFile && file.extension.toLowerCase() === "mp4") {
+					menu.addItem((item) => item.setTitle(this.subtitleJobs.has(file) ? L("Generating subtitles…", "正在生成字幕…") : L("Generate course subtitles", "生成课程字幕"))
+						.setIcon("captions").setDisabled(this.subtitleJobs.has(file))
+						.onClick(() => { void this.generateSubtitles(file).catch(() => {}); }));
+				}
 				if (!(file instanceof TFolder)) return;
 				menu.addItem((item) =>
 					item
@@ -241,6 +248,30 @@ export default class IcapPlugin extends Plugin {
 		return getLanguage();
 	}
 
+	/** A transcription belongs to the video and keeps running when its question window closes. */
+	generateSubtitles(file: TFile): Promise<void> {
+		const existing = this.subtitleJobs.get(file);
+		if (existing) return existing;
+		const signal = this.subtitleShutdown.signal;
+		const job = (async () => {
+			const base = this.vaultPath();
+			if (!base) throw new Error(L("A local vault is required.", "转写需要本地知识库。"));
+			const srt = file.path.slice(0, -(file.extension.length + 1)) + ".srt";
+			const { transcribeVideo, getWhisperDirectory } = await import("./agent/desktop/local-transcription");
+			signal.throwIfAborted();
+			if (!(await this.app.vault.adapter.exists(srt))) {
+				new Notice(L(`Generating subtitles locally: ${file.name}. You can keep watching.`, `开始在本机转写《${file.name}》，你可以继续看课。`));
+			}
+			await transcribeVideo(`${base}/${file.path}`, getWhisperDirectory(), signal);
+			if (!signal.aborted) new Notice(L(`Subtitles ready: ${srt}`, `字幕已就绪：${srt}`));
+		})().catch((error: unknown) => {
+			if (!signal.aborted) new Notice(L("Subtitle generation failed: ", "生成字幕失败：") + (error instanceof Error ? error.message : String(error)), 10000);
+			throw error;
+		}).finally(() => this.subtitleJobs.delete(file));
+		this.subtitleJobs.set(file, job);
+		return job;
+	}
+
 	/** The vault's folder on disk. */
 	vaultPath(): string | undefined {
 		return (this.app.vault.adapter as unknown as { getBasePath?: () => string }).getBasePath?.();
@@ -269,6 +300,7 @@ export default class IcapPlugin extends Plugin {
 	}
 
 	onunload() {
+		this.subtitleShutdown.abort();
 		this.runtime?.dispose();
 		// After the runtime stopped its tasks: the learner's own Pi processes, the local socket, temporary files.
 		this.backend?.dispose?.();

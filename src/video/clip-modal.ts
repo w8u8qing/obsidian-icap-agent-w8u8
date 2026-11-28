@@ -1,4 +1,4 @@
-import { MarkdownView, Modal, Notice, Setting, type TFile } from "obsidian";
+import { MarkdownView, Modal, Notice, Platform, Setting, type TFile } from "obsidian";
 import type IcapPlugin from "../main";
 import { L } from "../i18n";
 import type { VideoClip } from "./capture";
@@ -47,13 +47,40 @@ export class ClipQuestionModal extends Modal {
 		const send = el.createEl("button", { cls: "mod-cta", text: L("Send to ICAP", "发送给 ICAP") });
 		send.disabled = true;
 		question.focus();
-		const subs = await readClipSubtitles(this.app, file, seconds, duration);
+		let subs = await readClipSubtitles(this.app, file, seconds, duration);
 		if (!this.previewUrl) return;
-		const excerpt = excerptOf(subs);
 		const range = `${clipTimestamp(subs.start)}–${clipTimestamp(subs.end)}`;
 		const source = `${file.path} · ${time} (${range})`;
-		summary.textContent = subs.status === "ok" ? L(`View cited subtitles · ${range}`, `查看引用字幕 · ${range}`) : excerpt;
-		if (subs.status === "ok") details.createDiv({ cls: "icap-clip-excerpt", text: excerpt });
+		const renderSubtitles = () => {
+			summary.textContent = subs.status === "ok" ? L(`View cited subtitles · ${range}`, `查看引用字幕 · ${range}`) : excerptOf(subs);
+			if (subs.status === "ok") details.createDiv({ cls: "icap-clip-excerpt", text: subs.text });
+		};
+		renderSubtitles();
+		if (Platform.isWin && !Platform.isMobile && subs.status === "missing") {
+			const generate = el.createEl("button", { text: L("Generate subtitles", "生成字幕") });
+			details.after(generate);
+			const observe = async (job: Promise<void>) => {
+				generate.disabled = true;
+				generate.textContent = L("Transcribing locally… You can close this window.", "正在本机转写… 可关闭窗口继续看课");
+				send.textContent = L("Ask with the frame only", "先只问画面");
+				try {
+					await job;
+					if (!this.previewUrl) return;
+					subs = await readClipSubtitles(this.app, file, seconds, duration);
+					if (!this.previewUrl) return;
+					renderSubtitles();
+					if (subs.status !== "missing") generate.remove();
+				} catch { /* The plugin reports the failure, including when this window has closed. */ }
+				finally {
+					generate.disabled = false;
+					generate.textContent = L("Generate subtitles", "生成字幕");
+					send.textContent = L("Send to ICAP", "发送给 ICAP");
+				}
+			};
+			generate.onclick = () => void observe(this.plugin.generateSubtitles(file));
+			const job = this.plugin.subtitleJobs.get(file);
+			if (job) void observe(job);
+		}
 		const refresh = () => { send.disabled = this.sending || !question.value.trim(); };
 		refresh();
 		question.oninput = refresh;
@@ -79,7 +106,7 @@ export class ClipQuestionModal extends Modal {
 					const path = await this.app.fileManager.getAvailablePathForAttachment(name, note.path);
 					this.frame = await vault.createBinary(path, await frame.arrayBuffer());
 				}
-				await this.plugin.runtime.requestClip(note.path, text, { source, excerpt, framePath: this.frame.path });
+				await this.plugin.runtime.requestClip(note.path, text, { source, excerpt: excerptOf(subs), framePath: this.frame.path });
 				this.close();
 			} catch (e) {
 				new Notice(L("Could not submit the question: ", "提问未能提交：") + (e instanceof Error ? e.message : String(e)));

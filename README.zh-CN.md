@@ -11,6 +11,7 @@
 ## 功能
 
 - **问当前片段（桌面）。** 在 Obsidian 里打开库内 MP4，或把它嵌入笔记。点视频旁的「问当前片段」，对照定格画面输入问题，再选择写入哪篇笔记。发送时会附上这张画面，以及同目录同名 SRT 中与前后各 30 秒重叠的台词。缺字幕时仍可问画面。需要支持图片的模型。
+- **本地生成字幕（Windows）。** 在文件列表右键 MP4，点「生成课程字幕」，也可以在提问框里点「生成字幕」。转写在后台进行，同名 SRT 生成一次就会复用。新电脑只需配置一次：将 [whisper.cpp Windows x64 程序包](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.4) 里的 `whisper-cli.exe` 和 DLL 放在 `%LOCALAPPDATA%\ICAP\whisper`，再把[多语言模型](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin)放到同目录。FFmpeg 可以放在该目录或加入 PATH。
 
 - **释义。** 选中一个词或一段话，解释出现在它下面。可以要更深入、举例、说浅一点或对比；有用就留在笔记里。
 - **回忆。** 凭记忆复述一节，Agent 针对你写下的原话回应并追问。
