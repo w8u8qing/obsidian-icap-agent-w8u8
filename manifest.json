@@ -1,7 +1,7 @@
 {
   "id": "icap-agent",
   "name": "ICAP Learning Agent",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "minAppVersion": "1.11.4",
   "description": "Learn inside your notes: contextual explanations, recall with feedback, and in-document interaction, powered by the Pi agent runtime.",
   "author": "zhanzihao",
