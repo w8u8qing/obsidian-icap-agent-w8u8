@@ -33,13 +33,13 @@ export function lineAt(lines: Line[], offset: number): Line {
 	return lines[lo];
 }
 
-const HEADING = /^(#{1,6})\s+(.*)$/;
+const HEADING = /^(#{1,6})[^\S\r\n]+([^\r\n]*)\r?$/;
 const FENCE = /^\s*(`{3,}|~{3,})/;
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+/;
 
 export function frontmatterEnd(lines: Line[]): number {
-	if (lines[0]?.text !== "---") return -1;
-	for (let i = 1; i < lines.length; i++) if (lines[i].text === "---" || lines[i].text === "...") return i;
+	if (!/^---\r?$/.test(lines[0]?.text ?? "")) return -1;
+	for (let i = 1; i < lines.length; i++) if (/^(?:---|\.\.\.)\r?$/.test(lines[i].text)) return i;
 	return -1;
 }
 
@@ -136,11 +136,13 @@ export function glossAnchor(text: string, offset: number): number {
 export function sectionBounds(text: string, offset: number): { from: number; to: number; title: string | null; level: number } {
 	const lines = splitLines(text);
 	const fenced = fencedLines(lines);
-	const at = lineAt(lines, offset).n;
 	const fmEnd = frontmatterEnd(lines);
+	if (fmEnd === lines.length - 1) return { from: text.length, to: text.length, title: null, level: 0 };
+	const firstBodyLine = fmEnd + 1;
+	const at = Math.max(firstBodyLine, lineAt(lines, offset).n);
 	let start = -1;
 	let level = 0;
-	for (let i = at; i >= 0; i--) {
+	for (let i = at; i >= firstBodyLine; i--) {
 		if (fenced[i]) continue;
 		const l = headingLevel(lines[i].text);
 		if (l) {
@@ -159,7 +161,7 @@ export function sectionBounds(text: string, offset: number): { from: number; to:
 		}
 	}
 	while (end > Math.max(start, 0) && isBlank(lines[end].text)) end--;
-	const fromLine = start === -1 ? Math.max(fmEnd + 1, 0) : start;
+	const fromLine = start === -1 ? firstBodyLine : start;
 	const title = start === -1 ? null : lines[start].text.replace(HEADING, "$2").trim();
 	return { from: lines[fromLine].from, to: lines[end].to, title, level };
 }

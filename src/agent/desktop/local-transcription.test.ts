@@ -11,6 +11,7 @@ const spawn = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", () => ({ spawn }));
 vi.mock("./paraformer", () => ({ transcribeParaformer: vi.fn() }));
 const sample = "1\n00:00:01,000 --> 00:00:04,000\n等式两边。\n";
+const edited = sample.replace("等式两边。", "my captions");
 let root: string, tools: string, video: string, sidecar: string;
 let whisperArgs: string[];
 
@@ -111,9 +112,9 @@ it("falls back to Whisper when the algebra engine is missing its VAD model", asy
 });
 
 it("preserves an existing lesson subtitle without starting either engine", async () => {
-	await writeFile(join(root, "因式分解.srt"), "manually edited");
+	await writeFile(join(root, "因式分解.srt"), edited);
 	await transcribeVideo(join(root, "因式分解.mp4"), tools);
-	expect(await readFile(join(root, "因式分解.srt"), "utf8")).toBe("manually edited");
+	expect(await readFile(join(root, "因式分解.srt"), "utf8")).toBe(edited);
 	expect(spawn).not.toHaveBeenCalled();
 	expect(transcribeParaformer).not.toHaveBeenCalled();
 });
@@ -121,11 +122,42 @@ it("preserves an existing lesson subtitle without starting either engine", async
 it("keeps a sidecar another writer supplies while Whisper runs", async () => {
 	mockTools(async (cwd) => {
 		await writeFile(join(cwd, "result.srt"), sample);
-		await writeFile(sidecar, "my captions");
+		await writeFile(sidecar, edited);
 	});
 	await transcribeVideo(video, tools);
-	expect(await readFile(sidecar, "utf8")).toBe("my captions");
+	expect(await readFile(sidecar, "utf8")).toBe(edited);
 	expect((await readdir(root)).filter((item) => item.startsWith(".icap-"))).toEqual([]);
+});
+
+it.each(["", "manually edited without timestamps"])("recovers a sidecar containing %j without overwriting it or rerunning transcription", async (invalid) => {
+	await writeFile(sidecar, invalid);
+	mockTools((cwd) => writeFile(join(cwd, "result.srt"), sample));
+	const onTranscribe = vi.fn();
+	const recovery = video + ".icap.srt";
+	await expect(transcribeVideo(video, tools, undefined, onTranscribe)).resolves.toBe(recovery);
+	await expect(transcribeVideo(video, tools, undefined, onTranscribe)).resolves.toBe(recovery);
+	expect(await readFile(sidecar, "utf8")).toBe(invalid);
+	expect(await readFile(recovery, "utf8")).toBe(sample);
+	expect(onTranscribe).toHaveBeenCalledTimes(1);
+});
+
+it("recovers when an unusable sidecar is created during transcription", async () => {
+	mockTools(async (cwd) => {
+		await writeFile(join(cwd, "result.srt"), sample);
+		await writeFile(sidecar, "unfinished work");
+	});
+	await expect(transcribeVideo(video, tools)).resolves.toBe(video + ".icap.srt");
+	expect(await readFile(sidecar, "utf8")).toBe("unfinished work");
+	expect(await readFile(video + ".icap.srt", "utf8")).toBe(sample);
+});
+
+it("reports an occupied recovery path and preserves both files", async () => {
+	await writeFile(sidecar, "first");
+	await writeFile(video + ".icap.srt", "second");
+	await expect(transcribeVideo(video, tools)).rejects.toThrow("Rename or move");
+	expect(spawn).not.toHaveBeenCalled();
+	expect(await readFile(sidecar, "utf8")).toBe("first");
+	expect(await readFile(video + ".icap.srt", "utf8")).toBe("second");
 });
 
 it("publishes nothing after an abort or an empty transcript; a retry is possible", async () => {

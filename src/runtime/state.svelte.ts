@@ -1,5 +1,6 @@
 import type { AgentImage, AgentPhase, BlockSession } from "../agent/backend";
 import type { RunUsage } from "../agent/usage";
+import type { QuizSourceAnchor } from "./quiz-sources";
 import type { GlossMode } from "../agent/prompts";
 
 /* ───────────────────────── Activity: tasks ───────────────────────── */
@@ -309,6 +310,8 @@ export interface Turn {
 	id: string;
 	kind: TurnKind;
 	question: string;
+	/** Excerpts the agent cited for this question. */
+	sourceIds?: string[];
 	options?: { id: string; label: string }[];
 	placeholder?: string;
 	revise?: boolean;
@@ -372,6 +375,7 @@ export interface BlockRecord {
 	createdAt: number;
 	authored?: boolean;
 	quizSource?: string;
+	quizExcerpts?: QuizSourceAnchor[];
 	/** Request block: the text that was selected when it was opened. */
 	quote?: string;
 	clip?: { source: string; excerpt: string; framePath: string };
@@ -425,6 +429,7 @@ export class AskBlock {
 	authored = false;
 	/** Where the initial quiz material came from in the note at the time of the command. */
 	quizSource = $state("");
+	quizExcerpts = $state<QuizSourceAnchor[]>([]);
 	/** Request block: the text that was selected when it was opened. */
 	quote = "";
 	clip?: BlockRecord["clip"];
@@ -508,6 +513,7 @@ export class AskBlock {
 			createdAt: this.createdAt,
 			...(this.authored ? { authored: true } : {}),
 			...(this.quizSource ? { quizSource: this.quizSource } : {}),
+			...(this.quizExcerpts.length ? { quizExcerpts: $state.snapshot(this.quizExcerpts) } : {}),
 			...(this.quote ? { quote: this.quote } : {}),
 			...(this.clip ? { clip: this.clip } : {}),
 			...(this.model ? { model: this.model } : {}),
@@ -527,6 +533,7 @@ export class AskBlock {
 		b.instructions = r.instructions ?? "";
 		b.authored = !!r.authored;
 		b.quizSource = r.quizSource ?? "";
+		b.quizExcerpts = r.quizExcerpts ?? [];
 		b.quote = r.quote ?? "";
 		b.clip = r.clip;
 		b.model = r.model ?? "";

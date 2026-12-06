@@ -1,7 +1,7 @@
 import type { App, TFile } from "obsidian";
 
 export interface ClipSubtitles {
-	status: "ok" | "missing" | "empty" | "error";
+	status: "ok" | "missing" | "empty" | "invalid" | "error";
 	path: string;
 	start: number;
 	end: number;
@@ -23,8 +23,7 @@ function srtSeconds(stamp: string): number {
 	return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) + Number(match[4].padEnd(3, "0")) / 1000;
 }
 
-export function subtitleExcerpt(srt: string, start: number, end: number): string {
-	const cues: { from: number; text: string }[] = [];
+function* subtitleCues(srt: string, start: number, end: number) {
 	for (const block of srt.replace(/\r\n?/g, "\n").trim().split(/\n[ \t]*\n/)) {
 		const lines = block.trim().split("\n");
 		const timing = /^\d+$/.test(lines[0].trim()) ? 1 : 0;
@@ -35,9 +34,21 @@ export function subtitleExcerpt(srt: string, start: number, end: number): string
 		const to = srtSeconds(range[2]);
 		if (!(to > from && to > start && from < end)) continue;
 		const text = lines.slice(timing + 1).join(" ").replace(/<\/?(?:i|b|u|s|font)(?:\s+[^>]*)?>/gi, "").replace(/\s+/g, " ").trim();
-		if (text) cues.push({ from, text });
+		if (text) yield { from, text };
 	}
+}
+
+export function hasSubtitleCues(srt: string): boolean {
+	return !subtitleCues(srt, 0, Infinity).next().done;
+}
+
+export function subtitleExcerpt(srt: string, start: number, end: number): string {
+	const cues = [...subtitleCues(srt, start, end)];
 	return cues.sort((a, b) => a.from - b.from).map((cue) => `[${clipTimestamp(cue.from)}] ${cue.text}`).join("\n");
+}
+
+export function recoverySubtitlePath(videoPath: string): string {
+	return videoPath + ".icap.srt";
 }
 
 /** Read the video's sidecar even if Obsidian does not index the SRT extension. */
@@ -48,13 +59,22 @@ export async function readClipSubtitles(app: App, video: TFile, seconds: number,
 	const result: ClipSubtitles = { path: stem + ".srt", status: "missing", start, end, text: "" };
 	const adapter = app.vault.adapter;
 	try {
-		if (!(await adapter.exists(result.path))) {
-			const sibling = video.parent?.children.find((file) => file.path.slice(0, -4) === stem && file.path.slice(-4).toLowerCase() === ".srt");
-			if (!sibling) return result;
-			result.path = sibling.path;
+		for (const candidate of [result.path, recoverySubtitlePath(video.path)]) {
+			let path = candidate;
+			if (!(await adapter.exists(path))) {
+				const sibling = video.parent?.children.find((file) => file.path.slice(0, -4) === candidate.slice(0, -4) && file.path.slice(-4).toLowerCase() === ".srt");
+				if (!sibling) continue;
+				path = sibling.path;
+			}
+			result.path = path;
+			const srt = await adapter.read(path);
+			result.text = subtitleExcerpt(srt, start, end);
+			if (result.text || hasSubtitleCues(srt)) {
+				result.status = result.text ? "ok" : "empty";
+				break;
+			}
+			result.status = "invalid";
 		}
-		result.text = subtitleExcerpt(await adapter.read(result.path), start, end);
-		result.status = result.text ? "ok" : "empty";
 	} catch {
 		result.status = "error";
 	}

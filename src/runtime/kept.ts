@@ -4,6 +4,7 @@
  */
 import { L } from "../i18n";
 import { calloutBlock, evidenceCallout, isoDate, requestRecord, verdictGlyph } from "../dsl/blocks";
+import { quizSourceMarkdown, quizSourceReceipt } from "./quiz-sources";
 import { answerText } from "./transcript";
 import type { Artifact, AskBlock } from "./state.svelte";
 
@@ -33,7 +34,7 @@ function requestMarkdown(block: AskBlock, artifacts: Artifact[]): string {
  * evidence — the kept date and the verdict — in the callout title and in a comment above it, so
  * the note itself is the learning record. `date` is the day of keeping; the turns have no clock.
  */
-export function keptMarkdown(block: AskBlock, artifacts: Artifact[] = [], date = isoDate()): string {
+export function keptMarkdown(block: AskBlock, artifacts: Artifact[] = [], date = isoDate(), vault = ""): string {
 	if (block.kind === "request") return requestMarkdown(block, artifacts);
 	const summary = block.summary.trim();
 	const verdict = [...block.turns].reverse().find((t) => t.verdict)?.verdict;
@@ -60,10 +61,20 @@ export function keptMarkdown(block: AskBlock, artifacts: Artifact[] = [], date =
 			if (t.verdict) counts[t.verdict]++;
 			lines.push(`**${i + 1}.** ${t.question.trim()}`);
 			lines.push(`*${L("My answer", "我的回答")}:* ${answerText(t)}${t.verdict ? ` ${verdictGlyph(t.verdict)}` : ""}`);
+			const sources = block.quizExcerpts?.filter((source) => t.sourceIds?.includes(source.id)) ?? [];
+			if (sources.length) lines.push(L("Sources: ", "出处：") + sources.map((source) => quizSourceMarkdown(source, block.notePath, vault)).join(" · "));
 			lines.push("");
 		});
 		if (summary) lines.push(summary);
 		if (block.quizSource) lines.push("", block.quizSource);
+		const answered = block.turns.filter((turn) => turn.answer);
+		const receipt = quizSourceReceipt(block.quizExcerpts, answered);
+		if (receipt) {
+			lines.push("", receipt);
+			const cited = new Set(answered.flatMap((turn) => turn.sourceIds ?? []));
+			const uncited = block.quizExcerpts.filter((source) => !cited.has(source.id));
+			if (uncited.length) lines.push(L("Uncited: ", "未引用：") + uncited.map((s) => `${s.id} (${s.fromLine}:${s.fromCol})`).join(", "));
+		}
 		return evidenceCallout("practice", title(L("Understanding check", "理解检验")), { kind: "quiz", id: block.id, date, counts, topic: block.topic }, lines.join("\n").trim());
 	}
 	return summary ? calloutBlock("note", block.topic, summary) : "";

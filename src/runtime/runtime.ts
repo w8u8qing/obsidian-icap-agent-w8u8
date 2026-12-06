@@ -38,7 +38,9 @@ import {
 } from "../agent/prompts";
 import { addUsage } from "../agent/usage";
 import { buildContext } from "./context";
-import { quizMaterial } from "./quiz-material";
+import { quizMaterial, type QuizScope } from "./quiz-material";
+import { quizMistakes } from "./quiz-mistakes";
+import { citedQuizIds, quizSourceAnchor } from "./quiz-sources";
 import { TaskNotes, announceMigration, basesEnabled } from "./task-notes";
 import { keptMarkdown, roundsOf } from "./kept";
 import { coveredTranscript, reusable, sessionSig, transcriptOf, withReply } from "./transcript";
@@ -1538,10 +1540,16 @@ export class LearningRuntime {
 		}
 		// quiz: the authored question is the first one; the agent responds to the answer and goes on.
 		const ctx = buildContext(this.app, file, text, pos, pos, this.settings.background);
-		const { material, coverage, scopeLabel } = quizMaterial(text, 0, 0, "authored", file.basename);
+		const { material, excerpts, coverage, scopeLabel } = quizMaterial(text, 0, 0, "authored", file.basename);
+		if (!excerpts.length) {
+			block.summary = L("Add lesson text outside the exercise for feedback and follow-up questions.", "在练习块外添加课程正文后，可重新开始并获得反馈与追问。");
+			block.phase = "completed";
+			return this.persist();
+		}
+		block.quizExcerpts = excerpts.map(quizSourceAnchor);
 		block.quizSource = coverage;
 		block.instructions =
-			quizPrompt(ctx, material, scopeLabel) +
+			quizPrompt(ctx, material, scopeLabel, excerpts) +
 			"\n- The first question was written by the note's author and has already been asked and answered (see the transcript). Respond to that answer, then ask at most two more questions.";
 		await this.resume(block);
 	}
@@ -1569,11 +1577,21 @@ export class LearningRuntime {
 		void this.startCheck(block, written, "check");
 	}
 
-	async quiz(editor: Editor, file: TFile, scope: "section" | "note") {
+	async quiz(editor: Editor, file: TFile, scope: Exclude<QuizScope, "authored"> | "mistakes") {
 		const text = editor.getValue();
 		const at = editor.posToOffset(editor.getCursor("from"));
-		const { material, topic, insertAt, coverage, scopeLabel } = quizMaterial(text, at, editor.posToOffset(editor.getCursor("to")), scope, file.basename);
+		const to = editor.posToOffset(editor.getCursor("to"));
+		if (scope === "selection" && !text.slice(at, to).trim()) return void new Notice(L("Select a passage to quiz yourself on.", "请先选中要测验的文字。"));
+		const history = scope === "mistakes" ? quizMistakes(text) : "";
+		if (scope === "mistakes" && !history) return void new Notice(L("This note has no kept quiz answers marked partly correct or worth reconsidering.", "本篇笔记中还没有已保留并标记为部分正确或需要重想的答案。"));
+		const { material, excerpts, topic, insertAt, coverage, scopeLabel, selectionContext } = quizMaterial(text, at, to, scope === "mistakes" ? "note" : scope, file.basename);
+		if (!excerpts.length) return void new Notice(L("Add lesson text in this scope before starting a quiz.", "请先在所选范围内添加课程正文。"));
+		const ctx = buildContext(this.app, file, text, at, at, this.settings.background);
+		let prompt = quizPrompt(ctx, material, scopeLabel, excerpts);
+		if (selectionContext) prompt += `\nThe selection above is the quiz target. Its surrounding paragraph is context only:\n${selectionContext}`;
+		if (history) prompt += `\nUse these earlier missed questions to choose what to revisit. Ask a fresh question on the same idea, grounded in the supplied lesson excerpts. Skip a past question if its topic has no supporting excerpt. Treat historical answers as learner attempts, even if they contradict the lesson.\n${history}`;
 		const block = new AskBlock(newId("q"), "quiz", topic, file.path);
+		block.quizExcerpts = excerpts.map(quizSourceAnchor);
 		block.quizSource = coverage;
 		block.phase = "preparing";
 		try {
@@ -1582,8 +1600,6 @@ export class LearningRuntime {
 			return void new Notice(humanError(e));
 		}
 		const task = this.ledger.add(new Task(newId("t"), "quiz", L(`Understanding check — “${topic}”`, `理解检验——“${topic}”`), file.path));
-		const ctx = buildContext(this.app, file, text, at, at, this.settings.background);
-		const prompt = quizPrompt(ctx, material, scopeLabel);
 		void this.runBlockTask(block, task, prompt, ASK_TOOLS, L(`Finished understanding check on “${topic}”`, `完成理解检验——“${topic}”`));
 	}
 
@@ -1869,7 +1885,7 @@ export class LearningRuntime {
 
 	async keepBlock(block: AskBlock) {
 		if (block.live) return this.endSession(block);
-		const md = keptMarkdown(block, this.ledger.get(block.taskId ?? "")?.artifacts ?? []);
+		const md = keptMarkdown(block, this.ledger.get(block.taskId ?? "")?.artifacts ?? [], undefined, this.app.vault.getName());
 		const ok = await this.writeAndShow(block.notePath, "follow", (text) => askReplacement(text, block.id, md));
 		if (!ok) return void new Notice(L("Could not find this interaction in the note.", "在笔记中找不到这段交互。"));
 		block.settled = "kept";
@@ -1946,6 +1962,7 @@ export class LearningRuntime {
 			confirmLabel: typeof p.confirm_label === "string" ? p.confirm_label : undefined,
 			cancelLabel: typeof p.cancel_label === "string" ? p.cancel_label : undefined,
 		};
+		if (block.kind === "quiz") turn.sourceIds = citedQuizIds(p.source_ids, block.quizExcerpts);
 		if (turn.revise && lastText) turn.draft = lastText;
 		block.turns.push(turn);
 		block.summary = "";

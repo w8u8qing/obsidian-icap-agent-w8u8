@@ -6,6 +6,8 @@
 	import EyeOff from "@lucide/svelte/icons/eye-off";
 	import type { LearningRuntime } from "../runtime/runtime";
 	import type { AskBlock, Turn } from "../runtime/state.svelte";
+	import { jumpToQuizSource } from "../runtime/quiz-navigation";
+	import { quizSourceLabel, quizSourceReceipt } from "../runtime/quiz-sources";
 	import { verdictGlyph } from "../dsl/blocks";
 	import Markdown from "./Markdown.svelte";
 	import ExtensionErrors from "./ExtensionErrors.svelte";
@@ -550,6 +552,15 @@
 					</div>
 				{/if}
 
+				{#if turn.answer && turn.sourceIds?.length && block}
+					<div class="icap-usage icap-context-hint">
+						{L("Sources", "出处")}
+						{#each block.quizExcerpts.filter((source) => turn.sourceIds?.includes(source.id)) as source (source.id)}
+							<button type="button" class="icap-link" onclick={() => void jumpToQuizSource(rt.app, sourcePath, source)}>{quizSourceLabel(source)}</button>
+						{/each}
+					</div>
+				{/if}
+
 				{#if turn.reply && turn.control}
 					<div class="icap-control-note" use:settleIn={`r:${turn.id}`}>
 						<Markdown app={rt.app} markdown={turn.reply} {sourcePath} />
@@ -576,6 +587,17 @@
 			</details>
 		{/if}
 		{#if block.quizSource}<p class="icap-usage icap-context-hint">{block.quizSource}</p>{/if}
+		{#if block.quizExcerpts.length && block.turns.length}
+			<details class="icap-usage icap-context-hint">
+				<summary>{quizSourceReceipt(block.quizExcerpts, block.turns)}</summary>
+				{#each block.quizExcerpts as source (source.id)}
+					<div>
+						{block.turns.some((turn) => turn.sourceIds?.includes(source.id)) ? L("Cited", "已引用") : L("Uncited", "未引用")}
+						<button type="button" class="icap-link" onclick={() => void jumpToQuizSource(rt.app, sourcePath, source)}>{quizSourceLabel(source)}</button>
+					</div>
+				{/each}
+			</details>
+		{/if}
 		{#each rounds as r, ri (r.id)}
 			{@const canFold = foldable(r, ri)}
 			{@const folded = canFold && !opened.has(r.id)}

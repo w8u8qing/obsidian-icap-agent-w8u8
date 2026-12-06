@@ -33,6 +33,7 @@ export function transcriptOf(block: { turns: Turn[] }, turns: Turn[] = block.tur
 		else if (t.request) out.push(`L: ${t.answer?.text ?? ""}`);
 		else {
 			out.push(`Q: ${t.question}`);
+			if (t.sourceIds?.length) out.push(`Source IDs: ${t.sourceIds.join(", ")}`);
 			if (t.options?.length) out.push(t.options.map((o) => `  (${o.id}) ${o.label}`).join("\n"));
 			out.push(`A: ${answerText(t)}`);
 		}

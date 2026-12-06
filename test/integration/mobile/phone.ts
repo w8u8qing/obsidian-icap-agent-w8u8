@@ -239,7 +239,10 @@ function obsidianModule(ctx: any, phone: Partial<Phone>, state: { requestUrl: an
 			this.basesViews.set(id, reg);
 			return true;
 		}
-		registerObsidianProtocolHandler() {}
+		protocolHandlers = new Map<string, (params: Record<string, string>) => unknown>();
+		registerObsidianProtocolHandler(name: string, handle: (params: Record<string, string>) => unknown) {
+			this.protocolHandlers.set(name, handle);
+		}
 	}
 	class Notice {
 		noticeEl: any;

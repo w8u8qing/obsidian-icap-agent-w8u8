@@ -55,6 +55,7 @@ export function icapTools(Type: typeof TypeBuilder, bridge: BridgeHandler): Icap
 		question: Type.String({
 			description: "The question, in Markdown. One focused question. Do not list the options here; pass them in `options`.",
 		}),
+		source_ids: Type.Optional(Type.Array(Type.String(), { description: "For a quiz: the supplied excerpt IDs that support this NEW question. Copy IDs from the material." })),
 		options: Type.Optional(Type.Array(OptionSchema, { description: "Required for single/multi. 2–6 options." })),
 		feedback: Type.Optional(
 			Type.String({

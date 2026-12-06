@@ -50,6 +50,10 @@ describe("structure", () => {
 		expect(s.title).toBe("RAII");
 		expect(NOTE.slice(s.from, s.to).endsWith("```")).toBe(true);
 	});
+	it("uses the first lesson section when the cursor is inside YAML properties", () => {
+		const note = "---\r\n# metadata comment\r\n---\r\n## First\r\nText\r\n## Next";
+		expect(sectionBounds(note, 7)).toMatchObject({ title: "First", from: note.indexOf("## First") });
+	});
 	it("bounds a paragraph", () => {
 		const p = paragraphBounds(NOTE, NOTE.indexOf("two lines"));
 		expect(NOTE.slice(p.from, p.to)).toBe("Intro paragraph about memory.\nIt spans two lines with RAII here.");
