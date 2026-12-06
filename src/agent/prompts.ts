@@ -1,3 +1,4 @@
+import type { QuizExcerpt } from "../runtime/quiz-sources";
 import type { NoteContext } from "../runtime/context";
 import { UI_LANG as VISUAL_FENCE } from "../genui/widget";
 import type { ToolScope } from "./backend";
@@ -224,12 +225,18 @@ How to respond:
 - If it already holds at first read, skip questions and give the final message directly, mentioning one thing they could add to make it stronger.`;
 }
 
-export function quizPrompt(ctx: NoteContext, scope: string, scopeLabel: string): string {
-	return `${frame(ctx)}
+export function quizPrompt(ctx: NoteContext, scope: string, scopeLabel: string, excerpts: QuizExcerpt[] = []): string {
+	const material = excerpts.length
+		? excerpts.map((s) => `[${s.id} | ${s.heading || ctx.title} | ${s.fromLine}:${s.fromCol}–${s.toLine}:${s.toCol}]\n${s.text}`).join("\n\n")
+		: scope;
+	const citationRule = excerpts.length
+		? "\n- Ground each question in the supplied excerpts. In source_ids, cite only the IDs that support the NEW question (including a targeted follow-up). Where appropriate, use other supplied excerpts for later questions. In the summary, distinguish what was tested from what was only supplied."
+		: "";
+	return `${frame(excerpts.length ? { ...ctx, headingTrail: [] } : ctx)}
 
-${fence("material", scope)}
+${fence("material", material)}
 
-The learner has just studied ${scopeLabel}. Run a short understanding check inside their note:
+The learner has just studied ${scopeLabel}. Run a short understanding check inside their note:${citationRule}
 - Ask 2–4 questions, ONE at a time with ask_learner. Prefer questions that require reasoning or application over recall of wording.
 - Mix kinds where natural: "single" or "multi" for discriminating between close ideas (plausible distractors, each wrong option reflecting a real misconception), "text" for explaining why/how.
 - After each answer: on the NEXT ask_learner call, include feedback on that answer and a verdict. If the answer reveals a misconception, make the next question a targeted follow-up that lets them correct it, instead of moving on. In that case the feedback says what the chosen answer gets wrong and why, but does NOT reveal the correct answer — the follow-up is where they find it.

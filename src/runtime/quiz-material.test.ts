@@ -4,88 +4,86 @@ import { quizMaterial } from "./quiz-material";
 import type { AskBlock } from "./state.svelte";
 
 describe("source material for a quiz command", () => {
-	it("draws on all parts of a long headed note and reports the positions actually sent", () => {
-		const sections = ["First", "Middle", "Last"].map((name) => `## ${name}\n${"a".repeat(6800)}\n${name} conclusion`);
-		const note = ["---", "secret: property", "---", ...sections].join("\n");
-		const result = quizMaterial(note, 0, 0, "note", "Lesson");
+	it("spends the remaining budget on lesson text when six of twelve sections are short summaries", () => {
+		const short = new Set([1, 3, 5, 8, 10, 12]);
+		const sections = Array.from({ length: 12 }, (_, i) => `## Unit ${i + 1}\n` + (short.has(i + 1) ? "小结。" : "正文内容。".repeat(520)));
+		const result = quizMaterial(sections.join("\n"), 0, 0, "note", "Lesson");
+		expect(result.material.length).toBeGreaterThan(10000);
 		expect(result.material.length).toBeLessThanOrEqual(12000);
-		expect(result.material).not.toContain("secret");
-		for (const title of ["First", "Middle", "Last"]) {
-			expect(result.material).toContain(`## ${title}`);
-			expect(result.material).toContain(`${title} conclusion`);
+		expect(new Set(result.excerpts.map((s) => s.heading))).toEqual(new Set(sections.map((_, i) => `Unit ${i + 1}`)));
+	});
+
+	it("uses the command's requested scope even if the user has a selection", () => {
+		const note = "## First\n  充分条件  " + "x".repeat(44) + "\n## Next\nSecond";
+		const from = note.indexOf("充分");
+		for (const n of [4, 40, 41]) {
+			const quiz = quizMaterial(note, from, from + n, "selection", "Lesson");
+			expect(quiz.material).toBe(note.slice(from, from + n).trim());
+			expect(quiz.topic).toBe("First");
+			expect(quizMaterial(note, from, from + n, "section", "Lesson").material).toContain("## First");
+			expect(quizMaterial(note, from, from + n, "note", "Lesson").material).toContain("Second");
 		}
-		expect(result.coverage).toContain("Note body · excerpts");
-		const rows = note.split("\n");
-		const offset = (line: string, col: string) => rows.slice(0, Number(line) - 1).reduce((n, s) => n + s.length + 1, 0) + Number(col) - 1;
-		const sent = Array.from(result.coverage.matchAll(/(\d+):(\d+)–(\d+):(\d+)/g), ([, l, c, last, end]) =>
-			note.slice(offset(l, c), offset(last, end) + 1));
-		expect(sent.join("\n\n[…]\n\n")).toBe(result.material);
+		const short = quizMaterial(note, from, from + 4, "selection", "Lesson");
+		expect(short.selectionContext).toContain("xxxx");
+		expect(short.selectionContext).not.toContain("Second");
+		expect(short.coverage).toContain("original line:column 2:3–2:6");
 	});
 
-	it("samples beginning, interior and end of an unheaded transcript, even on a single line", () => {
-		const note = Array.from({ length: 100 }, (_, i) => String(i).padStart(2, "0").repeat(250)).join("");
-		const { material } = quizMaterial(note, 0, 0, "note", "Transcript");
-		const parts = material.split("\n\n[…]\n\n");
-		expect(parts.length).toBeGreaterThan(2);
-		expect(parts.every((part, i) => i === 0 || note.indexOf(part) > note.indexOf(parts[i - 1]))).toBe(true);
-		expect(material.startsWith("000")).toBe(true);
-		expect(material.endsWith("999")).toBe(true);
-		expect(material.length).toBeLessThanOrEqual(12000);
-	});
-
-	it("spreads a bounded sample across many headings and ignores heading-like lines in code", () => {
-		const chapters = Array.from({ length: 10 }, (_, i) => `## Unit ${i}\n${"x".repeat(1800)}`);
-		chapters[4] += "\n~~~\n" + Array.from({ length: 80 }, (_, i) => `## comment ${i}`).join("\n") + "\n~~~";
-		const note = chapters.join("\n");
-		const { material } = quizMaterial(note, 0, 0, "note", "Lesson");
-		expect(material.match(/^## Unit \d+$/gm)).toEqual([0, 2, 4, 5, 7, 9].map((i) => `## Unit ${i}`));
-		expect(material.length).toBeLessThanOrEqual(12000);
-	});
-
-	it("identifies the selected passage for either command and keeps the 40-character threshold", () => {
-		const selected = "x".repeat(41);
-		const note = `## First\n  ${selected}  \n## Next\nSecond\n`;
-		for (const scope of ["section", "note"] as const) {
-			const quiz = quizMaterial(note, 9, 53, scope, "Lesson");
-			expect(quiz).toMatchObject({ material: selected, topic: "First", scopeLabel: "the selected passage" });
-			expect(quiz.coverage).toContain("Selection · full text · original line:column 2:3–2:43");
+	it("includes later conclusions and complete Unicode characters in a long section or selected passage", () => {
+		const note = "## Lesson\n" + "🙂".repeat(7500) + "\nFinal conclusion.";
+		for (const scope of ["selection", "section", "note"] as const) {
+			const { material, excerpts } = quizMaterial(note, 0, note.length, scope, "Lesson");
+			expect(material.length).toBeLessThanOrEqual(12000);
+			expect(material).toContain("Final conclusion.");
+			for (const excerpt of excerpts) expect(excerpt.text).not.toMatch(/\p{Surrogate}/u);
 		}
-		expect(quizMaterial(note, 11, 51, "note", "Lesson").material).toBe(note);
-		const sectionQuiz = quizMaterial(note, 11, 51, "section", "Lesson");
-		expect(sectionQuiz.coverage).toContain("Section · full text");
-		expect(sectionQuiz.material).not.toContain("Second");
 	});
 
-	it("does not send a split emoji at a long selected passage's cutoff", () => {
-		const note = "a".repeat(11999) + "🙂 after the cutoff";
-		const quiz = quizMaterial(note, 0, note.length, "note", "Lesson");
-		expect(quiz.material).toBe("a".repeat(11999));
-		expect(quiz.coverage).toContain("Selection · excerpts · original line:column 1:1–1:11999");
+	it("gives separate question sources to passages in one fully supplied section", () => {
+		const note = "## Lecture\n" + ["definition ", "example ", "conclusion "].map(word => word.repeat(100)).join("\n\n");
+		const quiz = quizMaterial(note, 0, 0, "note", "Lesson");
+		expect(quiz.material).toBe(note);
+		expect(quiz.excerpts.length).toBeGreaterThan(1);
+		expect(quiz.excerpts.at(-1)?.text).toContain("conclusion");
+		expect(quiz.excerpts.at(-1)?.fromLine).toBeGreaterThan(1);
 	});
 
-	it("samples authored follow-up material without either generation of exercise fence", () => {
+	it("links every supplied excerpt directly to the original note after removing exercise records", () => {
 		const note = [
-			"---", "hidden: property", "---", "## First", "a".repeat(12500),
-			"~~~icap-ask", "hidden current question", "~~~",
-			"~~~icpa-ask", "hidden legacy question", "~~~",
-			"## Last", "reason to remember",
+			"---", "secret: property", "---", "# Introduction", "Definition.",
+			"~~~icap-ask", "id: q1", "kind: quiz", "---", "A live question", "~~~",
+			"<!-- icap quiz id=q2 date=2026-11-27 holds=0 partly=0 reconsider=1 -->",
+			"> [!practice] Understanding check — Intro", "> Wrong answer.",
+			"## Example", "The example explained.",
 		].join("\n");
-		const quiz = quizMaterial(note, 0, 0, "authored", "Guide");
-		expect(quiz.material).not.toContain("hidden");
-		expect(quiz.material).toContain("## First");
-		expect(quiz.material).toContain("reason to remember");
-		expect(quiz.material.length).toBeLessThanOrEqual(12000);
-		expect(quiz.scopeLabel).toContain("supplied excerpts");
-		expect(quiz.coverage).toContain("Follow-up material · excerpts · line:column after removing properties and ICAP blocks 1:1");
+		const rows = note.split("\n");
+		const offset = (line: number, col: number) => rows.slice(0, line - 1).reduce((n, s) => n + s.length + 1, 0) + col - 1;
+		for (const scope of ["note", "authored", "selection"] as const) {
+			const { excerpts, material, coverage } = quizMaterial(note, 0, note.length, scope, "Guide");
+			expect(material).not.toMatch(/secret|live question|Wrong answer/);
+			expect(excerpts.map((r) => r.heading)).toEqual(["Introduction", "Example"]);
+			for (const r of excerpts) {
+				expect(note.slice(offset(r.fromLine, r.fromCol), offset(r.toLine, r.toCol) + 1)).toBe(r.text);
+				expect(coverage).toContain(`${r.fromLine}:${r.fromCol}–${r.toLine}:${r.toCol}`);
+			}
+		}
 	});
 
-	it("keeps the original source range with the answers and accepts quizzes without it", () => {
+	it("returns no question sources for a properties-only note or a blank selection", () => {
+		for (const scope of ["authored", "section", "note", "selection"] as const) {
+			const note = "---\r\ncourse: 245\r\n---";
+			const quiz = quizMaterial(note, 0, note.length, scope, "Lesson");
+			expect(quiz.excerpts).toEqual([]);
+			expect(quiz.coverage).toContain("no source text");
+		}
+		expect(quizMaterial("abc   d", 3, 6, "selection", "Lesson").excerpts).toEqual([]);
+	});
+
+	it("keeps the original source range with the answers and accepts older quizzes without citations", () => {
 		const quiz = { kind: "quiz", id: "q", topic: "Lesson", turns: [], summary: "Finished" } as unknown as AskBlock;
 		const legacy = keptMarkdown(quiz, [], "2026-11-27");
-		const source = quizMaterial("## Lesson\nExample", 0, 0, "note", "Lesson").coverage;
-		quiz.quizSource = source;
-		const kept = keptMarkdown(quiz, [], "2026-11-27");
-		expect(kept).toContain(legacy);
-		expect(kept).toContain(source);
+		quiz.quizSource = quizMaterial("## Lesson\nExample", 0, 0, "note", "Lesson").coverage;
+		expect(keptMarkdown(quiz, [], "2026-11-27")).toContain(legacy);
+		expect(keptMarkdown(quiz, [], "2026-11-27")).toContain(quiz.quizSource);
 	});
 });

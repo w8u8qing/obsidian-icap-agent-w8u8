@@ -50,6 +50,23 @@ function scriptedServer(seen: { bodies: any[]; auth: string[] }) {
 
 const NOTE = "# Heap\n\nThe heap holds objects whose lifetime you manage.\n";
 
+function quizEditor(phone: Phone, path: string, selection: string) {
+	const getValue = () => phone.files.get(path)!;
+	const offsetToPos = (at: number) => {
+		const lines = getValue().slice(0, at).split("\n");
+		return { line: lines.length - 1, ch: lines.at(-1)!.length };
+	};
+	return {
+		getValue, offsetToPos,
+		getCursor: (end: string) => offsetToPos(getValue().indexOf(selection) + (end === "to" ? selection.length : 0)),
+		posToOffset: ({ line, ch }: { line: number; ch: number }) => getValue().split("\n").slice(0, line).reduce((n, s) => n + s.length + 1, ch),
+		cm: { dispatch: ({ changes }: { changes: { from: number; to: number; insert: string } }) => {
+			const text = getValue();
+			phone.files.set(path, text.slice(0, changes.from) + changes.insert + text.slice(changes.to));
+		} },
+	};
+}
+
 async function settle(phone: Phone, done: () => boolean, ms = 10000) {
 	const end = Date.now() + ms;
 	while (!done()) {
@@ -81,8 +98,87 @@ describe.skipIf(!existsSync(MAIN))("main.js on a phone (no Node)", () => {
 		expect([...phone.plugin.basesViews.keys()]).toEqual(["icap-activity"]);
 		// Every command has an icon (the mobile toolbar shows icons); task commands are editor commands.
 		for (const c of phone.plugin.commands) expect(c.icon, c.id).toBeTruthy();
-		for (const id of ["ask-agent", "explain-selection", "recall-from-memory", "check-my-words", "quiz-section", "quiz-note", "concept-note"])
+		for (const id of ["ask-agent", "explain-selection", "recall-from-memory", "check-my-words", "quiz-selection", "quiz-section", "quiz-note", "concept-note"])
 			expect(phone.plugin.commands.find((c: any) => c.id === id)?.editorCheckCallback, id).toBeTypeOf("function");
+	});
+
+	it("leaves the note and task list unchanged when there is no quiz material", async () => {
+		const path = "Empty.md";
+		const original = "---\ntitle: Empty lesson\n---\n";
+		const phone = await boot(main, { files: { [path]: original } });
+		const rt = phone.plugin.runtime;
+		const editor = quizEditor(phone, path, "");
+		for (const id of ["quiz-selection", "quiz-note"]) {
+			const command = phone.plugin.commands.find((c: any) => c.id === id);
+			expect(command.editorCheckCallback(false, editor, { file: phone.app.vault.getFileByPath(path) })).toBe(true);
+		}
+		expect(phone.notices).toEqual(expect.arrayContaining(["Select a passage to quiz yourself on.", "Add lesson text in this scope before starting a quiz."]));
+		expect(phone.files.get(path)).toBe(original);
+		expect(rt.blocks.size).toBe(0);
+		expect(rt.ledger.tasks).toHaveLength(0);
+	});
+
+	it.each(["quiz-selection", "quiz-note"])("%s grounds the question, keeps only valid citations, and follows the saved source", async (id) => {
+		const path = "Lesson.md";
+		const target = "sample space";
+		const original = "# Outcomes\nA sample space contains every outcome.\n\n## Events\nAn event is a set of outcomes.\n";
+		const phone = await boot(main, { files: { [path]: original }, secrets: { "icap-deepseek": "sk-test" } });
+		const prompts: string[] = [];
+		phone.setFetch(async (_input, init) => {
+			if (typeof init?.body !== "string") throw new Error("Expected a JSON request body.");
+			const body = JSON.parse(init.body);
+			const asked = body.messages.some((m: any) => m.role === "tool");
+			const user = body.messages.find((m: any) => m.role === "user");
+			prompts.push(typeof user.content === "string" ? user.content : user.content.map((p: any) => p.text ?? "").join(""));
+			const args = { kind: "text", question: "Which outcomes must be included?", source_ids: ["S1", "S999"] };
+			const reply = asked ? [chunk({ role: "assistant", content: "Your explanation covers every outcome." }), chunk({}, "stop")] : [
+				chunk({ role: "assistant", content: "" }),
+				chunk({ tool_calls: [{ index: 0, id: "question", type: "function", function: { name: "ask_learner", arguments: JSON.stringify(args) } }] }),
+				chunk({}, "tool_calls"),
+			];
+			return new Response(sse(reply), { headers: { "content-type": "text/event-stream" } });
+		});
+		const editor = quizEditor(phone, path, target);
+		const file = phone.app.vault.getFileByPath(path);
+		const command = phone.plugin.commands.find((c: any) => c.id === id);
+		expect(command.editorCheckCallback(false, editor, { file })).toBe(true);
+		const rt = phone.plugin.runtime;
+		const block = [...rt.blocks.values()][0];
+		await settle(phone, () => block.phase === "waiting" || block.phase === "failed");
+		expect(block.phase, block.error).toBe("waiting");
+		const material = /<material>\n([\s\S]*?)\n<\/material>/.exec(prompts[0])?.[1] ?? "";
+		expect(material).toContain(target);
+		if (id === "quiz-note") expect(material).toContain("An event is a set of outcomes.");
+		else {
+			expect(material.split("\n").slice(1).join("\n")).toBe(target);
+			expect(prompts[0]).toContain("surrounding paragraph is context only");
+		}
+		const turn = block.turns[0];
+		expect(turn.sourceIds).toEqual(["S1"]);
+		await rt.answer(block, turn, { text: "All possible outcomes." });
+		await settle(phone, () => block.phase === "completed" || block.phase === "failed");
+		expect(block.phase, block.error).toBe("completed");
+		await rt.keepBlock(block);
+		const kept = phone.files.get(path)!;
+		expect(kept).toContain("All possible outcomes.");
+		expect(kept).not.toContain("S999");
+		const link = /\]\((obsidian:\/\/icap-quiz-source\?[^)]+)\)/.exec(kept);
+		expect(link).toBeTruthy();
+		const url = new URL(link![1]);
+		expect(url.searchParams.get("vault")).toBe("phone");
+		const anchor = url.searchParams.get("anchor")!;
+		expect(original).toContain(anchor);
+		// A line inserted since the quiz was kept exercises the handler's text-anchor fallback.
+		phone.files.set(path, "New introduction.\n" + kept);
+		const expected = editor.offsetToPos(editor.getValue().indexOf(anchor));
+		let cursor, scrolled;
+		phone.app.workspace.getActiveViewOfType = () => ({
+			file, getMode: () => "source", setEphemeralState: () => {},
+			editor: { ...editor, setCursor: (pos: unknown) => { cursor = pos; }, scrollIntoView: (range: unknown) => { scrolled = range; } },
+		});
+		await phone.plugin.protocolHandlers.get(url.host)(Object.fromEntries(url.searchParams));
+		expect(cursor).toEqual(expected);
+		expect(scrolled).toEqual({ from: expected, to: expected });
 	});
 
 	it("runs a request end to end: tool call, reply, kept record", async () => {

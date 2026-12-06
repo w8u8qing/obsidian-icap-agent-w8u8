@@ -1,99 +1,91 @@
-import { fencedLines, glossAnchor, headingLevel, lineAt, sectionBounds, splitLines, stripFrontmatter } from "../dsl/text";
+import { fencedLines, frontmatterEnd, glossAnchor, headingLevel, lineAt, paragraphBounds, sectionBounds, shortTitle, splitLines } from "../dsl/text";
 import { L } from "../i18n";
+import { QUIZ_GAP, quizCitationRanges, quizExcerpts } from "./quiz-sampling";
+import { prepareQuizSource } from "./quiz-source";
+import type { QuizExcerpt } from "./quiz-sources";
 
-const BUDGET = 12000;
-const GAP = "\n\n[…]\n\n";
+export type QuizScope = "selection" | "section" | "note" | "authored";
 
-/** Divide by Markdown sections, or by position for an unheaded transcript. */
-function excerpts(text: string, wholeNote: boolean) {
-	if (text.length <= BUDGET || !wholeNote) return [{ from: 0, to: Math.min(text.length, BUDGET) }];
-	const lines = splitLines(text);
-	const fenced = fencedLines(lines);
-	const starts = [0, ...lines.filter((line) => line.from > 0 && !fenced[line.n] && headingLevel(line.text)).map((line) => line.from)];
-	if (starts.length === 1) {
-		const count = 6;
-		const width = Math.floor((BUDGET - (count - 1) * GAP.length) / count);
-		return Array.from({ length: count }, (_, i) => {
-			const from = Math.round(i * (text.length - width) / (count - 1));
-			return { from, to: from + width };
-		});
+function quizScope(note: string, from: number, to: number, scope: QuizScope, name: string) {
+	if (scope === "selection") {
+		const selection = note.slice(from, to);
+		const start = from + selection.length - selection.trimStart().length;
+		const end = start + selection.trim().length;
+		return {
+			start, end, insertAt: glossAnchor(note, Math.max(start, end - 1)),
+			topic: sectionBounds(note, start).title ?? name, label: L("Selection", "选区"), source: "the selected passage",
+		};
 	}
-	const count = Math.min(6, starts.length);
-	const sections = Array.from({ length: count }, (_, i) => {
-		const index = Math.round(i * (starts.length - 1) / (count - 1));
-		const from = starts[index];
-		const to = starts[index + 1] ?? text.length;
-		return { from, to, length: to - from, budget: 0 };
-	});
-	// Short sections give the space they do not need to the remaining, longer ones.
-	let remaining = BUDGET - (2 * count - 1) * GAP.length;
-	[...sections].sort((a, b) => a.length - b.length).forEach((section, i) => {
-		section.budget = Math.min(section.length, Math.floor(remaining / (count - i)));
-		remaining -= section.budget;
-	});
-	return sections.flatMap(({ from, to, length, budget }) => {
-		if (budget === length) return [{ from, to }];
-		const half = Math.floor(budget / 2);
-		return [{ from, to: from + half }, { from: to - (budget - half), to }];
-	});
+	if (scope === "section") {
+		const section = sectionBounds(note, from);
+		const topic = section.title ?? name;
+		return { start: section.from, end: section.to, insertAt: section.to, topic, label: L("Section", "本节"), source: `the section "${topic}"` };
+	}
+	return {
+		start: 0, end: note.length, insertAt: note.length, topic: name,
+		label: scope === "authored" ? L("Follow-up material", "反馈与追问取材") : L("Note body", "笔记正文"), source: `the note "${name}"`,
+	};
 }
 
-export function quizMaterial(note: string, from: number, to: number, scope: "section" | "note" | "authored", name: string) {
-	const rawSelection = note.slice(from, to);
-	const selection = rawSelection.trim();
-	const authored = scope === "authored";
-	const kind = selection.length > 40 && !authored ? "selection" : scope;
-	let start: number;
-	let end: number;
-	let insertAt: number;
-	let topic: string;
-	let label: string;
-	let source: string;
-	if (kind === "selection") {
-		start = from + rawSelection.length - rawSelection.trimStart().length;
-		end = start + selection.length;
-		insertAt = glossAnchor(note, to);
-		topic = sectionBounds(note, from).title ?? name;
-		label = L("Selection", "选区");
-		source = "the selected passage";
-	} else if (kind === "section") {
-		const section = sectionBounds(note, from);
-		start = section.from;
-		end = section.to;
-		insertAt = section.to;
-		topic = section.title ?? name;
-		label = L("Section", "本节");
-		source = `the section "${topic}"`;
-	} else {
-		start = note.length - stripFrontmatter(note).body.length;
-		end = note.length;
-		insertAt = note.length;
-		topic = name;
-		label = authored ? L("Follow-up material", "反馈与追问取材") : L("Note body", "笔记正文");
-		source = `the note "${name}"${authored ? " with ICAP exercise blocks removed" : ""}`;
-	}
-	const body = note.slice(start, end);
-	const text = authored ? body.replace(/^(`{3,}|~{3,})(?:icap|icpa)-ask[\s\S]*?^\1\s*$/gm, "") : body;
-	const ranges: { from: number; to: number }[] = [];
-	for (const range of excerpts(text, kind === "note" || authored)) {
-		if (range.from && /[\uDC00-\uDFFF]/.test(text.charAt(range.from))) range.from++;
-		if (range.to < text.length && /[\uD800-\uDBFF]/.test(text.charAt(range.to - 1))) range.to--;
-		const previous = ranges.at(-1);
-		if (previous && previous.to === range.from) previous.to = range.to;
-		else ranges.push(range);
-	}
-	const sampled = text.length > BUDGET;
-	const lines = splitLines(authored ? text : note);
-	const position = (offset: number) => {
-		const at = authored ? offset : start + offset;
-		const line = lineAt(lines, at);
-		return `${line.n + 1}:${at - line.from + 1}`;
+/** Attach each excerpt to a continuous piece of the original note, with its own heading and coordinates. */
+function locateExcerpts(note: string, ranges: { from: number; to: number }[], name: string): QuizExcerpt[] {
+	const lines = splitLines(note);
+	const fenced = fencedLines(lines);
+	const fmEnd = frontmatterEnd(lines);
+	let heading = name;
+	const headings = lines.map((line) => {
+		const isHeading = line.n > fmEnd && !fenced[line.n] && headingLevel(line.text) > 0;
+		if (isHeading) heading = shortTitle(line.text.replace(/^#+\s+/, "").trim(), 120);
+		return { heading, isHeading };
+	});
+	const excerpts: QuizExcerpt[] = [];
+	const addExcerpt = (from: number, to: number) => {
+		const raw = note.slice(from, to);
+		const text = raw.trim();
+		if (!text) return;
+		const start = from + raw.length - raw.trimStart().length;
+		const last = start + text.length - 1;
+		const firstLine = lineAt(lines, start);
+		const lastLine = lineAt(lines, last);
+		excerpts.push({
+			id: `S${excerpts.length + 1}`, heading: headings[firstLine.n].heading, text,
+			fromLine: firstLine.n + 1, fromCol: start - firstLine.from + 1,
+			toLine: lastLine.n + 1, toCol: last - lastLine.from + 1,
+		});
 	};
-	const locations = ranges.map((r) => `${position(r.from)}–${position(Math.max(r.from, r.to - 1))}`).join(", ");
-	const coordinates = authored ? L("line:column after removing properties and ICAP blocks", "移除属性和 ICAP 提问块后的行:列") : L("original line:column", "原文行:列");
-	const coverage = text.length
-		? L(`${label} · ${sampled ? "excerpts" : "full text"} · ${coordinates} ${locations}`,
-			`${label} · ${sampled ? "节选" : "全文"} · ${coordinates} ${locations}`)
+	const addSection = (from: number, to: number) => {
+		for (const part of quizCitationRanges(note.slice(from, to))) addExcerpt(from + part.from, from + part.to);
+	};
+	for (const range of ranges) {
+		let start = range.from;
+		for (let n = lineAt(lines, start).n + 1; n < lines.length && lines[n].from < range.to; n++) {
+			if (headings[n].isHeading) {
+				addSection(start, lines[n].from);
+				start = lines[n].from;
+			}
+		}
+		addSection(start, range.to);
+	}
+	return excerpts;
+}
+
+export function quizMaterial(note: string, from: number, to: number, scope: QuizScope, name: string) {
+	const { start, end, insertAt, topic, label, source } = quizScope(note, from, to, scope, name);
+	const clean = prepareQuizSource(note, start, end);
+	const ranges = quizExcerpts(clean.text, clean.previousQuizzes);
+	const excerpts = locateExcerpts(note, ranges.flatMap((r) => clean.originalRanges(r.from, r.to)), name);
+	const material = ranges.map((r) => clean.text.slice(r.from, r.to)).join(QUIZ_GAP);
+	const sampled = ranges.reduce((total, r) => total + r.to - r.from, 0) < clean.text.length;
+	const locations = excerpts.map((r) => `${r.fromLine}:${r.fromCol}–${r.toLine}:${r.toCol}`).join(", ");
+	const coverage = excerpts.length
+		? L(`${label} · ${sampled ? "excerpts" : "full text"} · original line:column ${locations}`,
+			`${label} · ${sampled ? "节选" : "全文"} · 原文行:列 ${locations}`)
 		: L(`${label} · no source text`, `${label} · 取材范围内没有正文`);
-	return { material: ranges.map((r) => text.slice(r.from, r.to)).join(GAP), coverage, topic, insertAt, scopeLabel: sampled ? `the supplied excerpts from ${source}` : source };
+	let selectionContext = "";
+	if (scope === "selection" && excerpts.length && material.trim().length <= 80) {
+		const paragraph = paragraphBounds(note, start);
+		const context = prepareQuizSource(note, Math.max(paragraph.from, start - 360), Math.min(paragraph.to, end + 360)).text.trim();
+		if (context !== material.trim()) selectionContext = context;
+	}
+	return { material, excerpts, coverage, topic, insertAt, selectionContext, scopeLabel: sampled ? `the supplied excerpts from ${source}` : source };
 }

@@ -9,6 +9,7 @@ import { ASK_LANG, LEGACY_ASK_LANG, parseAskSource } from "./dsl/blocks";
 import { selectionMark } from "./editor/selection-mark";
 import { freshField } from "./editor/fresh";
 import { recordComments } from "./editor/record-comments";
+import { openQuizSourceLink } from "./runtime/quiz-navigation";
 import { LearningRuntime, cmOf, type PersistedRuntime } from "./runtime/runtime";
 import { DEFAULT_SETTINGS, IcapSettingTab, type IcapSettings } from "./settings/settings";
 import type { AgentBackend } from "./agent/backend";
@@ -75,6 +76,7 @@ export default class IcapPlugin extends Plugin {
 		this.applyStyle();
 
 		const rt = this.runtime;
+		this.registerObsidianProtocolHandler("icap-quiz-source", (params) => openQuizSourceLink(this.app, params));
 		if (!Platform.isMobile) installVideoClipButtons(this, (clip) => new ClipQuestionModal(this, clip).open());
 
 		// Editor: transient glosses + the selection mark.
@@ -256,14 +258,12 @@ export default class IcapPlugin extends Plugin {
 		const job = (async () => {
 			const base = this.vaultPath();
 			if (!base) throw new Error(L("A local vault is required.", "转写需要本地知识库。"));
-			const srt = file.path.slice(0, -(file.extension.length + 1)) + ".srt";
 			const { transcribeVideo, getWhisperDirectory } = await import("./agent/desktop/local-transcription");
 			signal.throwIfAborted();
-			if (!(await this.app.vault.adapter.exists(srt))) {
+			const path = await transcribeVideo(`${base}/${file.path}`, getWhisperDirectory(), signal, () => {
 				new Notice(L(`Generating subtitles locally: ${file.name}. You can keep watching.`, `开始在本机转写《${file.name}》，你可以继续看课。`));
-			}
-			await transcribeVideo(`${base}/${file.path}`, getWhisperDirectory(), signal);
-			if (!signal.aborted) new Notice(L(`Subtitles ready: ${srt}`, `字幕已就绪：${srt}`));
+			});
+			if (!signal.aborted) new Notice(L(`Subtitles ready: ${path}`, `字幕已就绪：${path}`));
 		})().catch((error: unknown) => {
 			if (!signal.aborted) new Notice(L("Subtitle generation failed: ", "生成字幕失败：") + (error instanceof Error ? error.message : String(error)), 10000);
 			throw error;
@@ -401,6 +401,12 @@ export default class IcapPlugin extends Plugin {
 			editorCheckCallback: this.withEditor((e, f) => void rt.checkWriting(e, f)),
 		});
 		this.addCommand({
+			id: "quiz-selection",
+			icon: "text-select",
+			name: L("Check my understanding of the selection", "检验我对选区的理解"),
+			editorCheckCallback: this.withEditor((e, f) => void rt.quiz(e, f, "selection")),
+		});
+		this.addCommand({
 			id: "quiz-section",
 			icon: "list-checks",
 			name: L("Check my understanding of this section", "检验我对本节的理解"),
@@ -411,6 +417,12 @@ export default class IcapPlugin extends Plugin {
 			icon: "clipboard-check",
 			name: L("Check my understanding of this note", "检验我对整篇笔记的理解"),
 			editorCheckCallback: this.withEditor((e, f) => void rt.quiz(e, f, "note")),
+		});
+		this.addCommand({
+			id: "quiz-mistakes",
+			icon: "rotate-ccw",
+			name: L("Review missed quiz questions in this note", "复习本篇笔记的错题"),
+			editorCheckCallback: this.withEditor((e, f) => void rt.quiz(e, f, "mistakes")),
 		});
 		this.addCommand({
 			id: "concept-note",
@@ -490,7 +502,8 @@ export default class IcapPlugin extends Plugin {
 		}
 		menu.addItem((i) => i.setTitle(L("Ask the agent here", "在这里向 Agent 提问")).setIcon("message-square-text").onClick(() => void rt.request(editor, file)));
 		menu.addItem((i) => i.setTitle(L("Recall from memory", "凭记忆复述")).setIcon("brain").onClick(() => void rt.recall(editor, file)));
-		menu.addItem((i) => i.setTitle(L("Check my understanding", "检验我的理解")).setIcon("list-checks").onClick(() => void rt.quiz(editor, file, "section")));
+		const quizLabel = hasSel ? L("Quiz me on the selection", "按选区出题") : L("Quiz me on this section", "按本节出题");
+		menu.addItem((i) => i.setTitle(quizLabel).setIcon("list-checks").onClick(() => void rt.quiz(editor, file, hasSel ? "selection" : "section")));
 	}
 }
 

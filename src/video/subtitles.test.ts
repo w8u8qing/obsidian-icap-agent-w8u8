@@ -33,3 +33,15 @@ it("uses the matching sidecar in the video folder and reports missing, empty, or
 	unreadable = true;
 	expect((await readClipSubtitles(app, video, 95)).status).toBe("error");
 });
+
+it("reads recovery subtitles for a damaged file, preferring the original when its cues are repaired", async () => {
+	const video = { path: "lesson.mp4", extension: "mp4" } as TFile;
+	const files = new Map([["lesson.srt", "manually edited without timestamps"]]);
+	const app = { vault: { adapter: { exists: async (path: string) => files.has(path), read: async (path: string) => files.get(path) } } } as unknown as App;
+	expect(await readClipSubtitles(app, video, 0)).toMatchObject({ status: "invalid", path: "lesson.srt" });
+	files.set("lesson.mp4.icap.srt", "1\n00:00:00,000 --> 00:00:01,000\nrecovered");
+	expect(await readClipSubtitles(app, video, 0)).toMatchObject({ status: "ok", path: "lesson.mp4.icap.srt", text: "[00:00] recovered" });
+	files.set("lesson.srt", "1\n00:10:00,000 --> 00:10:02,000\noriginal");
+	expect(await readClipSubtitles(app, video, 0)).toMatchObject({ status: "empty", path: "lesson.srt" });
+	expect(await readClipSubtitles(app, video, 600)).toMatchObject({ status: "ok", path: "lesson.srt", text: "[10:00] original" });
+});

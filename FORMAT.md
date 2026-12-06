@@ -1,6 +1,6 @@
 # What ICAP writes into notes
 
-Format version **7** (2026-11-14). This is the contract between ICAP and any tool that reads a vault ICAP has worked in. Kept output is plain Obsidian Markdown: it must read well without the plugin, and nothing here depends on plugin data (`data.json`), whose shape is private and may change without notice.
+Format version **8** (2026-12-06). This is the contract between ICAP and any tool that reads a vault ICAP has worked in. Kept output is plain Obsidian Markdown: it must read well without the plugin, and nothing here depends on plugin data (`data.json`), whose shape is private and may change without notice.
 
 Readers must ignore what they do not know: unknown callout types, unknown keys in a comment, unknown `kind:` values. A new key or kind is an additive change; removing or renaming one, or changing a meaning, bumps the version.
 
@@ -67,6 +67,8 @@ A covariance matrix holds the variance of each variable on its diagonal and …
 > **2.** …
 > *My answer:* … ?
 ```
+
+A quiz answer can carry a Sources (出处) line below it. Each link gives the excerpt identifier, heading and inclusive, one-based line and column range as it appeared when the quiz started. The link opens its source in Obsidian. The final coverage line counts distinct excerpts cited by questions across the quiz and lists the IDs and starting coordinates of uncited excerpts. Earlier records can omit both. Neither line changes the question verdicts or counts in the comment.
 
 ### The comment
 
@@ -240,3 +242,4 @@ Devices that sync the plugin's folder share the index; entries for paths outside
 | 5 | 2026-11-10 | `icap-model` on task notes: the model of the latest run, `provider/id` |
 | 6 | 2026-11-11 | the document cache moves to the plugin's own folder (before: `.icap/docs/` in the vault; moved on first use). Task notes are off until the learner turns them on |
 | 7 | 2026-11-14 | session notes (`icap: session`, a request block with `record: live` whose `[!request]` record grows each round); request records read in rounds, with a `**Files:**` line per round in a session's record |
+| 8 | 2026-12-06 | optional source links on individual kept quiz answers and the number of supplied excerpts cited by the questions |

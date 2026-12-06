@@ -11,14 +11,14 @@
 ## 功能
 
 - **问当前片段（桌面）。** 在 Obsidian 里打开库内 MP4，或把它嵌入笔记。点视频旁的「问当前片段」，对照定格画面输入问题，再选择写入哪篇笔记。发送时会附上这张画面，以及同目录同名 SRT 中与前后各 30 秒重叠的台词。缺字幕时仍可问画面。需要支持图片的模型。
-- **本地生成字幕（Windows）。** 在文件列表右键 MP4，点「生成课程字幕」，或在提问框点「生成字幕」。可以边看课边转写。视频旁已有同名 SRT 时，ICAP 会直接复用。
+- **本地生成字幕（Windows）。** 在文件列表右键 MP4，点「生成课程字幕」，或在提问框点「生成字幕」。可以边看课边转写。视频旁的同名 SRT 含有可读字幕时会直接复用。遇到空文件或无有效字幕时，重新生成会保留原文件，将新字幕写入同目录的 `课程.mp4.icap.srt`（以 `课程.mp4` 为例）。
   - **如何选择转写工具。** 视频文件名或它所在的这一级文件夹名含有「等式变形」「因式分解」「乘法公式」或「整式乘法」时，ICAP 优先调用已安装的普通话 Paraformer。其他视频以及未安装 Paraformer 的电脑会用 Whisper 自动识别语言。两种工具都需要 `ffmpeg.exe`，可放在 `%LOCALAPPDATA%\ICAP\whisper` 或加入 PATH。
   - **安装 Paraformer。** 将六个文件直接放在 `%LOCALAPPDATA%\ICAP\paraformer`。从 [Windows x64 sherpa-onnx v2.0.3](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-win-x64-shared-MT-Release-no-tts.tar.bz2) 中取出 `sherpa-onnx-vad-with-offline-asr.exe`、`onnxruntime.dll`、`onnxruntime_providers_shared.dll`。从[普通话模型](https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2023-09-14/tree/main)下载 `model.int8.onnx` 和 `tokens.txt`，再放入[语音检测模型 silero_vad.onnx](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx)。此版本在 CPU 上运行。
   - **安装 Whisper。** 将 [whisper.cpp Windows x64 程序包](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.4) 中的 `whisper-cli.exe` 和配套 DLL 放在 `%LOCALAPPDATA%\ICAP\whisper`，再放入多语言模型 [large-v3](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin) 或 [small-q5_1](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin)。同时安装两种模型时，ICAP 选用 large-v3。
 
 - **释义。** 选中一个词或一段话，解释出现在它下面。可以要更深入、举例、说浅一点或对比；有用就留在笔记里。
 - **回忆。** 凭记忆复述一节，Agent 针对你写下的原话回应并追问。
-- **理解检验。** 可以选一节或整篇笔记出题。选中超过 40 个字符时，使用选区。整篇笔记较长时，会从不同小节取材。无标题的长篇转写会分段取样。测验显示实际使用的原文范围，保留后也能和答案一起查看。
+- **理解检验。** 可以按选区、本节或整篇笔记出题。长内容会从范围内多处取材，再次测验时轮换节选。普通测验跳过以前的练习记录。作答后，点击题目引用的出处可跳回原文。使用「复习本篇笔记的错题」可针对已保留测验中标记为部分正确或需要重想的答案练习。
 - **在这里问 Agent。** 在笔记任意位置插入请求块。用 `[[` 或 `@` 指定文件，用 `/` 调用 Pi 技能和命令，也可以粘贴图片。Agent 工作时仍可写下一条消息，点「立即送达」即可在当轮补充。请求下方会标明哪些附件被跳过，以及模型是否只收到了图片链接。
 - **资料。** 库里的 PDF、EPUB 和 Word 文档会整理成目录树：Agent 先看书的目录，只读需要的章节，并给出可点击的页码。
 - **交互式图示。** 可以拖动的滑块和图，在不能联网的沙箱里运行。

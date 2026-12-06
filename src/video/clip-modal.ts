@@ -9,6 +9,7 @@ function excerptOf(subs: ClipSubtitles): string {
 	switch (subs.status) {
 		case "ok": return subs.text;
 		case "empty": return L("No subtitle cues in this time range.", "这个时间段没有可用的字幕。");
+		case "invalid": return L(`No readable timed cues in ${subs.path}.`, `字幕文件中没有可读的时间轴和文本：${subs.path}`);
 		case "missing": return L(`No matching subtitle file: ${subs.path}`, `未找到同名字幕：${subs.path}`);
 		case "error": return L(`Could not read subtitles: ${subs.path}`, `字幕读取失败：${subs.path}`);
 	}
@@ -56,8 +57,11 @@ export class ClipQuestionModal extends Modal {
 			if (subs.status === "ok") details.createDiv({ cls: "icap-clip-excerpt", text: subs.text });
 		};
 		renderSubtitles();
-		if (Platform.isWin && !Platform.isMobile && subs.status === "missing") {
-			const generate = el.createEl("button", { text: L("Generate subtitles", "生成字幕") });
+		if (Platform.isWin && !Platform.isMobile && (subs.status === "missing" || subs.status === "invalid")) {
+			const action = subs.status === "invalid"
+				? L("Generate subtitles in a separate file", "保留原文件，重新生成字幕")
+				: L("Generate subtitles", "生成字幕");
+			const generate = el.createEl("button", { text: action });
 			details.after(generate);
 			const observe = async (job: Promise<void>) => {
 				generate.disabled = true;
@@ -69,11 +73,11 @@ export class ClipQuestionModal extends Modal {
 					subs = await readClipSubtitles(this.app, file, seconds, duration);
 					if (!this.previewUrl) return;
 					renderSubtitles();
-					if (subs.status !== "missing") generate.remove();
+					if (subs.status === "ok" || subs.status === "empty") generate.remove();
 				} catch { /* The plugin reports the failure, including when this window has closed. */ }
 				finally {
 					generate.disabled = false;
-					generate.textContent = L("Generate subtitles", "生成字幕");
+					generate.textContent = action;
 					send.textContent = L("Send to ICAP", "发送给 ICAP");
 				}
 			};
