@@ -47,6 +47,7 @@ export default class IcapPlugin extends Plugin {
 	backend!: AgentBackend;
 	private mounted: Record<string, unknown>[] = [];
 	readonly subtitleJobs = new Map<TFile, Promise<void>>();
+	private comparisonJobs = new Map<TFile, Promise<void>>();
 	private subtitleShutdown = new AbortController();
 
 	async onload() {
@@ -183,6 +184,9 @@ export default class IcapPlugin extends Plugin {
 					menu.addItem((item) => item.setTitle(this.subtitleJobs.has(file) ? L("Generating subtitles…", "正在生成字幕…") : L("Generate course subtitles", "生成课程字幕"))
 						.setIcon("captions").setDisabled(this.subtitleJobs.has(file))
 						.onClick(() => { void this.generateSubtitles(file).catch(() => {}); }));
+					menu.addItem((item) => item.setTitle(L("Transcribe a model comparison copy", "生成模型对照字幕"))
+						.setIcon("copy").setDisabled(this.comparisonJobs.has(file))
+						.onClick(() => { void this.generateSubtitles(file, true).catch(() => {}); }));
 				}
 				if (!(file instanceof TFolder)) return;
 				menu.addItem((item) =>
@@ -251,24 +255,26 @@ export default class IcapPlugin extends Plugin {
 	}
 
 	/** A transcription belongs to the video and keeps running when its question window closes. */
-	generateSubtitles(file: TFile): Promise<void> {
-		const existing = this.subtitleJobs.get(file);
+	generateSubtitles(file: TFile, comparison = false): Promise<void> {
+		const jobs = comparison ? this.comparisonJobs : this.subtitleJobs;
+		const existing = jobs.get(file);
 		if (existing) return existing;
 		const signal = this.subtitleShutdown.signal;
+		const options = { engine: this.settings.subtitleEngine, modelDirectory: this.settings.subtitleModels, comparison };
 		const job = (async () => {
 			const base = this.vaultPath();
 			if (!base) throw new Error(L("A local vault is required.", "转写需要本地知识库。"));
-			const { transcribeVideo, getWhisperDirectory } = await import("./agent/desktop/local-transcription");
+			const { transcribeVideo, getAsrDirectory } = await import("./agent/desktop/local-transcription");
 			signal.throwIfAborted();
-			const path = await transcribeVideo(`${base}/${file.path}`, getWhisperDirectory(), signal, () => {
+			const path = await transcribeVideo(`${base}/${file.path}`, getAsrDirectory(), signal, () => {
 				new Notice(L(`Generating subtitles locally: ${file.name}. You can keep watching.`, `开始在本机转写《${file.name}》，你可以继续看课。`));
-			});
+			}, options);
 			if (!signal.aborted) new Notice(L(`Subtitles ready: ${path}`, `字幕已就绪：${path}`));
 		})().catch((error: unknown) => {
 			if (!signal.aborted) new Notice(L("Subtitle generation failed: ", "生成字幕失败：") + (error instanceof Error ? error.message : String(error)), 10000);
 			throw error;
-		}).finally(() => this.subtitleJobs.delete(file));
-		this.subtitleJobs.set(file, job);
+		}).finally(() => jobs.delete(file));
+		jobs.set(file, job);
 		return job;
 	}
 

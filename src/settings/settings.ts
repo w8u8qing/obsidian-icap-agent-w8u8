@@ -1,4 +1,4 @@
-import { App, Modal, Notice, PluginSettingTab, Setting, SettingGroup, setIcon, type DropdownComponent } from "obsidian";
+import { App, Modal, Notice, Platform, PluginSettingTab, Setting, SettingGroup, setIcon, type DropdownComponent } from "obsidian";
 import type IcapPlugin from "../main";
 import type { BackendConnectors, ConfirmMode, ConnectorSpec, ModelList, ToolScope } from "../agent/backend";
 import { THINKING_LEVELS } from "../dsl/commands";
@@ -6,12 +6,15 @@ import type { MobileEndpoint } from "../agent/mobile/providers";
 import type { Visuals } from "../agent/prompts";
 import { RulesModal, VAULT_RULES } from "./rules-modal";
 import { splitCommand } from "../agent/connectors";
+import { asrEngines, isEngineChoice, type EngineChoice } from "../video/asr-engines";
 import { L } from "../i18n";
 
 /** The property value create_note writes (before the rename ICPA → ICAP it was "icpa-agent"). */
 export const GENERATED_BY = "icap-agent";
 
 export interface IcapSettings {
+	subtitleEngine: EngineChoice;
+	subtitleModels: string;
 	/**
 	 * Desktop: which Pi runs the tasks. "builtin": the one inside the plugin. "rpc": the learner's own
 	 * installed Pi, started per task (agent/desktop/rpc/); always their whole setup, so `toolScope` and
@@ -92,6 +95,8 @@ export interface IcapSettings {
 }
 
 export const DEFAULT_SETTINGS: IcapSettings = {
+	subtitleEngine: "auto",
+	subtitleModels: "",
 	desktopPi: "builtin",
 	toolScope: "isolated",
 	confirm: "ask",
@@ -509,6 +514,24 @@ export class IcapSettingTab extends PluginSettingTab {
 		if (backend.connectors) this.connectorsGroup(group(L("Connectors", "Connector")), add, backend.connectors);
 
 		/* ── Advanced ── */
+		if (Platform.isWin && !mobile) {
+			const subtitles = group(L("Local subtitles", "本地字幕"));
+			add(subtitles).setName(L("GPU transcription engine", "GPU 转写引擎")).addDropdown((d) => {
+				d.addOption("auto", L("Automatic", "自动选择"));
+				for (const [id, name] of Object.entries(asrEngines)) d.addOption(id, name);
+				d.setValue(s.subtitleEngine).onChange((v) => {
+					if (isEngineChoice(v)) s.subtitleEngine = v;
+					void save();
+				});
+			});
+			add(subtitles).setName(L("Model folder", "模型包目录"))
+				.setDesc(L("Absolute path to a compatible local model pack. Leave blank for the engine default.", "填写兼容模型包的绝对路径，留空使用引擎默认目录。"))
+				.addText((t) => t.setValue(s.subtitleModels).onChange((v) => {
+					s.subtitleModels = v.trim();
+					void save();
+				}));
+		}
+
 		const advanced = group(L("Advanced", "高级"));
 		// The learner's own install is always their whole setup, and acts on its own: neither choice applies to it.
 		if (caps.fullScope && caps.isolatedScope)
