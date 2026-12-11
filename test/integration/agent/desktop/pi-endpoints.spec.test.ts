@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { endpointProblem, listEndpoints, parseModelIds, removeEndpoint, saveEndpoint, type Endpoint } from "../../../../src/agent/desktop/pi-endpoints";
 
 const ep = (o: Partial<Endpoint> = {}): Endpoint => ({ id: "proxy", name: "My proxy", baseUrl: "https://example.com/v1", api: "openai-completions", apiKey: "sk-abc", models: ["m1"], ...o });
@@ -11,11 +11,15 @@ const dir = () => mkdtempSync(join(tmpdir(), "icap-endpoints-"));
 const read = (d: string) => JSON.parse(readFileSync(join(d, "models.json"), "utf8"));
 
 describe("Pi reads what the form writes", () => {
-	it("offers the saved models", async () => {
-		const d = dir();
-		saveEndpoint(d, ep({ id: "local", apiKey: "x", models: ["qwen2.5", "llama3"] }));
+	const d = dir();
+	let pi: typeof import("../../../../src/agent/desktop/pi-sdk-entry");
+	beforeAll(async () => {
 		process.env.PI_CODING_AGENT_DIR = d;
-		const pi = await import("../../../../src/agent/desktop/pi-sdk-entry");
+		pi = await import("../../../../src/agent/desktop/pi-sdk-entry");
+	}, 30000);
+
+	it("offers the saved models", async () => {
+		saveEndpoint(d, ep({ id: "local", apiKey: "x", models: ["qwen2.5", "llama3"] }));
 		const runtime = await pi.ModelRuntime.create();
 		expect(runtime.getModel("local", "qwen2.5")?.baseUrl).toBe("https://example.com/v1");
 		expect(runtime.getModel("local", "llama3")).toBeTruthy();
