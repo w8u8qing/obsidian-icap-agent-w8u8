@@ -265,7 +265,7 @@ describe("isolated scope: ICAP's tools and files in the vault", () => {
 
 	it("a shell command the model tries anyway does not run", async () => {
 		const marker = join(vault, "ran.txt");
-		const told = await toolCall("bash", { command: `touch ${JSON.stringify(marker)}` });
+		const told = await toolCall(pi.shellTool(), { command: "echo test > ran.txt" });
 		expect(existsSync(marker)).toBe(false);
 		expect(told).toMatch(/not found|not available|unknown|no tool/i);
 	});
@@ -360,24 +360,29 @@ describe("full scope: also the shell and the learner's connectors", () => {
 	it("a shell command asks the plugin first; denied, it does not run and the model is told", async () => {
 		const marker = join(vault, "denied.txt");
 		const b = bridge({ permit: { status: "denied", message: "The learner did not allow this command." } });
-		const told = await toolCall("bash", { command: `touch ${JSON.stringify(marker)}` }, full(b));
-		expect(b.calls).toEqual([["permit", { kind: "shell", tool: "bash", command: `touch ${JSON.stringify(marker)}`, protected: false }]]);
+		const tool = pi.shellTool();
+		const command = "echo test > denied.txt";
+		const told = await toolCall(tool, { command }, full(b));
+		expect(b.calls).toEqual([["permit", { kind: "shell", tool, command, protected: false }]]);
 		expect(existsSync(marker)).toBe(false);
 		expect(told).toContain("did not allow");
 	});
 
 	it("allowed, the shell command runs", async () => {
 		const marker = join(vault, "allowed.txt");
-		await toolCall("bash", { command: `touch ${JSON.stringify(marker)}` }, full(bridge({ permit: { status: "allowed" } })));
+		await toolCall(pi.shellTool(), { command: "echo test > allowed.txt" }, full(bridge({ permit: { status: "allowed" } })));
 		expect(existsSync(marker)).toBe(true);
 	});
 
-	it("a command that names Obsidian's folder or Pi's is marked protected", async () => {
+	it.each([
+		{ command: "ls .obsidian/plugins", protected: true },
+		{ command: `ls "${agentDir}"`, protected: true },
+		{ command: "ls notes", protected: false },
+	])("classifies shell command $command as protected=$protected", async ({ command, protected: isProtected }) => {
 		const b = bridge({ permit: { status: "denied" } });
-		await toolCall("bash", { command: "ls .obsidian/plugins" }, full(b));
-		await toolCall("bash", { command: `cat ${join(agentDir, "auth.json")}` }, full(b));
-		await toolCall("bash", { command: "ls notes" }, full(b));
-		expect(b.calls.map(([, p]) => p.protected)).toEqual([true, true, false]);
+		const tool = pi.shellTool();
+		await toolCall(tool, { command }, full(b));
+		expect(b.calls).toEqual([["permit", { kind: "shell", tool, command, protected: isProtected }]]);
 	});
 
 	it("a file outside the vault goes to the plugin as outside; told to, the tool writes it itself", async () => {
