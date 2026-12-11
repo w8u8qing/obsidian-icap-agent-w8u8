@@ -12,9 +12,10 @@
 
 - **问当前片段（桌面）。** 在 Obsidian 里打开库内 MP4，或把它嵌入笔记。点视频旁的「问当前片段」，对照定格画面输入问题，再选择写入哪篇笔记。发送时会附上这张画面，以及同目录同名 SRT 中与前后各 30 秒重叠的台词。缺字幕时仍可问画面。需要支持图片的模型。
 - **本地生成字幕（Windows）。** 在文件列表右键 MP4，点「生成课程字幕」，或在提问框点「生成字幕」。可以边看课边转写。视频旁的同名 SRT 含有可读字幕时会直接复用。遇到空文件或无有效字幕时，重新生成会保留原文件，将新字幕写入同目录的 `课程.mp4.icap.srt`（以 `课程.mp4` 为例）。
-  - **如何选择转写工具。** 视频文件名或它所在的这一级文件夹名含有「等式变形」「因式分解」「乘法公式」或「整式乘法」时，ICAP 优先调用已安装的普通话 Paraformer。其他视频以及未安装 Paraformer 的电脑会用 Whisper 自动识别语言。两种工具都需要 `ffmpeg.exe`，可放在 `%LOCALAPPDATA%\ICAP\whisper` 或加入 PATH。
-  - **安装 Paraformer。** 将六个文件直接放在 `%LOCALAPPDATA%\ICAP\paraformer`。从 [Windows x64 sherpa-onnx v2.0.3](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-win-x64-shared-MT-Release-no-tts.tar.bz2) 中取出 `sherpa-onnx-vad-with-offline-asr.exe`、`onnxruntime.dll`、`onnxruntime_providers_shared.dll`。从[普通话模型](https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2023-09-14/tree/main)下载 `model.int8.onnx` 和 `tokens.txt`，再放入[语音检测模型 silero_vad.onnx](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx)。此版本在 CPU 上运行。
-  - **安装 Whisper。** 将 [whisper.cpp Windows x64 程序包](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.4) 中的 `whisper-cli.exe` 和配套 DLL 放在 `%LOCALAPPDATA%\ICAP\whisper`，再放入多语言模型 [large-v3](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin) 或 [small-q5_1](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin)。同时安装两种模型时，ICAP 选用 large-v3。
+  - **选择引擎与模型。** 在插件设置的「本地字幕」里选「自动选择」或 FunASR · Paraformer (CUDA)。当前自动选择使用 Paraformer，所有课程共用这个默认值。模型包目录可以随时更换，留空使用 `%LOCALAPPDATA%\ICAP\asr\models\paraformer`。正式转写优先复用已有有效字幕。
+  - **对照不同模型。** 在知识库里右击 MP4 →「生成模型对照字幕」。每次都用当前设置重新识别；结果放在视频旁的 `ICAP-ASR/<视频文件名>/<时间>-<引擎>-<唯一后缀>/<模型包名>.srt`。换模型目录后可对同一视频再运行一次。片段引用仍读取正式字幕或恢复字幕。
+  - **安装 GPU 后端（Windows、NVIDIA）。** 将 `ffmpeg.exe` 放在 PATH 或 `%LOCALAPPDATA%\ICAP\asr`；早先放在 `ICAP\whisper` 的 FFmpeg 也可继续使用。在 PowerShell 运行 `py -3.11 -m venv "$env:LOCALAPPDATA\ICAP\asr\venv"`，按 [PyTorch 安装页](https://pytorch.org/get-started/locally/) 的 Windows CUDA 选项，用该环境的 `Scripts\python.exe -m pip` 安装匹配的 `torch` 与 `torchaudio`，再用同一解释器执行 `-m pip install funasr`。用 `-c "import torch; print(torch.cuda.is_available())"` 验证结果为 `True`。
+  - **准备离线模型包。** 将三个完整的 FunASR PyTorch 模型目录分别命名为 [`asr`（Paraformer 中文）](https://huggingface.co/funasr/paraformer-zh)、[`vad`（FSMN-VAD）](https://huggingface.co/funasr/fsmn-vad) 和 [`punc`（CT-Transformer）](https://huggingface.co/funasr/ct-punc)，放入同一模型包文件夹。每个子目录均应含 `config.yaml`、`model.pt` 及模型配套文件。旧 sherpa-onnx 的 INT8 模型需要换成 PyTorch 模型。插件检查三个模型的 CUDA 设备，加载失败会提示原因。FFmpeg 解码、文件读写及音频预处理仍可使用 CPU。
 
 - **释义。** 选中一个词或一段话，解释出现在它下面。可以要更深入、举例、说浅一点或对比；有用就留在笔记里。
 - **回忆。** 凭记忆复述一节，Agent 针对你写下的原话回应并追问。
